@@ -22,6 +22,7 @@ final class Settings
             'pull_short' => 1, 'pull_attributes' => 1, 'pull_long' => 0,
             'number_format' => '{year}-{num}', 'number_pad' => 3, 'valid_days' => 30,
             'cover' => 1, 'show_images' => 1, 'show_sku' => 1, 'show_desc' => 1, 'show_links' => 0, 'show_banks' => 1,
+            'spec_cols' => 2, 'spec_style' => 'divider', 'spec_size' => 'small',
             'doc_title' => 'Οικονομική προσφορά', 'intro' => '', 'footer' => '',
             'payment' => '', 'terms' => '<p>Η προσφορά ισχύει έως την ημερομηνία που αναγράφεται και για τις ποσότητες που περιλαμβάνει.</p>',
             'mail_subject' => 'Προσφορά {number} – {company}',
@@ -67,6 +68,9 @@ final class Settings
         $s['valid_days'] = (int) Offer::clamp($in['valid_days'] ?? 30, 0, 730);
         $s['number_pad'] = (int) Offer::clamp($in['number_pad'] ?? 3, 1, 8);
         $s['price_mode'] = in_array($in['price_mode'] ?? '', ['auto', 'incl', 'excl'], true) ? $in['price_mode'] : 'auto';
+        $s['spec_cols'] = (int) Offer::clamp($in['spec_cols'] ?? 2, 1, 3);
+        $s['spec_style'] = in_array($in['spec_style'] ?? '', ['bullet', 'square', 'divider'], true) ? $in['spec_style'] : 'divider';
+        $s['spec_size'] = ($in['spec_size'] ?? '') === 'large' ? 'large' : 'small';
         $format = $text('number_format');
         $s['number_format'] = strpos($format, '{num}') !== false ? mb_substr($format, 0, 40) : '{year}-{num}';
         $s['banks'] = [];

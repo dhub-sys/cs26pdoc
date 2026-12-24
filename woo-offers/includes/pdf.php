@@ -187,10 +187,10 @@ table{border-collapse:collapse;width:100%}
 
     /**
      * Takes the product attributes ("Label: value" lists) out of a description and returns them as a
-     * two-column specification tables. Other lists stay in the text.
+     * specification tables. Other lists stay in the text.
      * @return array{0:string,1:string[]} remaining text, tables
      */
-    private static function specs(string $html): array
+    private function specs(string $html): array
     {
         $specs = [];
         $rest = (string) preg_replace_callback('#<ul>(.*?)</ul>#s', static function (array $m) use (&$specs): string {
@@ -205,29 +205,49 @@ table{border-collapse:collapse;width:100%}
             array_push($specs, ...$found);
             return '';
         }, $html);
-        return [$rest, self::spec_tables($specs)];
+        return [$rest, $this->spec_tables($specs)];
     }
 
-    /** Two-column tables with dividers, cut in pieces so that a long list can continue on the next page. */
-    private static function spec_tables(array $specs): array
+    /** The attribute list in the columns, style and size of the settings, cut in pieces so that it can continue on the next page. */
+    private function spec_tables(array $specs): array
     {
-        $line = 'border:0;border-bottom:0.15mm solid #d5dce6;padding:2mm 0;font-size:8.8pt;vertical-align:top;';
-        $gap = '<td style="border:0;padding:0;font-size:2pt;width:%s%%">&nbsp;</td>';
-        $cells = static fn(?array $s): string => $s
-            ? '<td style="' . $line . 'width:18%;color:#667085">' . $s[0] . '</td><td style="' . $line . 'width:29.5%;text-align:right;font-weight:bold;color:#1b2432">' . $s[1] . '</td>'
-            : sprintf($gap, '18') . sprintf($gap, '29.5');
-        if (count($specs) === 1) {
-            return ['<table style="width:47.5%"><tr>' . str_replace(['width:18%', 'width:29.5%'], ['width:38%', 'width:62%'], $cells($specs[0])) . '</tr></table>'];
-        }
+        $cols = (int) $this->s['spec_cols'];
+        $divider = $this->s['spec_style'] === 'divider';
+        $large = $this->s['spec_size'] === 'large';
+        // Widths in mm: with percentages every table would settle on slightly different columns.
+        $full = 167;
+        $gap = 6;
+        $width = ($full - $gap * ($cols - 1)) / $cols;
+        $label = $width * ($cols === 1 ? 0.3 : 0.4);
+        $td = static fn(float $w, string $css, string $html): string => '<td style="border:0;vertical-align:top;line-height:1.35;width:' . round($w, 2) . 'mm;' . $css . '">' . $html . '</td>';
+        $font = 'font-size:' . ($large ? '9pt' : '7.6pt') . ';';
+        $pad = 'padding:' . ($divider ? ($large ? '1.7mm' : '0.8mm') : ($large ? '1.1mm' : '0.45mm')) . ' 0;';
+        $line = $divider ? 'border-bottom:0.15mm solid #d5dce6;' : '';
+        $empty = 'padding:0;font-size:2pt;';
+        $mark = $this->s['spec_style'] === 'square' ? '&#9642;' : '&bull;';
+        $cell = function (?array $s) use ($td, $divider, $cols, $width, $label, $font, $pad, $line, $empty, $mark): string {
+            if ($divider) {
+                return $s
+                    ? $td($label, $font . $pad . $line . 'color:#667085;', $s[0]) . $td($width - $label, $font . $pad . $line . 'font-weight:bold;color:#1b2432;text-align:' . ($cols === 1 ? 'left' : 'right') . ';', $s[1])
+                    : $td($label, $empty, '&nbsp;') . $td($width - $label, $empty, '&nbsp;');
+            }
+            return $s
+                ? $td(3.5, $font . $pad . 'color:' . $this->s['accent'] . ';', $mark) . $td($width - 3.5, $font . $pad . 'color:#475467;', $s[0] . ': <b style="color:#1b2432">' . $s[1] . '</b>')
+                : $td(3.5, $empty, '&nbsp;') . $td($width - 3.5, $empty, '&nbsp;');
+        };
         $tables = [];
         $rows = '';
         $lines = 0;
-        $pairs = array_chunk($specs, 2);
-        foreach ($pairs as $n => $two) {
-            $rows .= '<tr>' . $cells($two[0]) . sprintf($gap, '5') . $cells($two[1] ?? null) . '</tr>';
-            $lines += max(array_map(static fn($s) => 1 + intdiv(mb_strlen(strip_tags($s[1])), 34), $two));
-            if ($lines >= 4 || $n === count($pairs) - 1) {
-                $tables[] = '<table style="width:100%">' . $rows . '</table>';
+        $groups = array_chunk($specs, $cols);
+        foreach ($groups as $n => $group) {
+            $row = [];
+            for ($c = 0; $c < $cols; $c++) {
+                $row[] = $cell($group[$c] ?? null);
+            }
+            $rows .= '<tr>' . implode($td($gap, $empty, '&nbsp;'), $row) . '</tr>';
+            $lines += max(array_map(static fn($s) => 1 + intdiv(mb_strlen(strip_tags($s[1])), intdiv(70, $cols)), $group));
+            if ($lines >= 4 || $n === count($groups) - 1) {
+                $tables[] = '<table style="width:' . $full . 'mm;table-layout:fixed">' . $rows . '</table>';
                 $rows = '';
                 $lines = 0;
             }
@@ -258,7 +278,7 @@ table{border-collapse:collapse;width:100%}
             if ($o['show_links'] && $i['url'] !== '') {
                 $name = '<a href="' . esc_url($i['url']) . '" style="color:#101828">' . $name . '</a>';
             }
-            [$desc, $specs] = $o['show_desc'] ? self::specs($this->rich($i['desc'])) : ['', []];
+            [$desc, $specs] = $o['show_desc'] ? $this->specs($this->rich($i['desc'])) : ['', []];
             // Attributes and note go under photo and title, over the full width.
             $under = $specs;
             if (trim($i['note'] ?? '') !== '') {
@@ -266,7 +286,7 @@ table{border-collapse:collapse;width:100%}
             }
             // The number spans the product and the first row under it, which keeps the two on one page.
             $span = $under ? ' rowspan="2"' . (count($under) > 1 ? ' style="border-bottom:0"' : '') : '';
-            $open = $under ? ' style="border-bottom:0"' : '';
+            $open = $under ? ' style="border-bottom:0;padding-bottom:2mm"' : '';
             $h .= '<tr><td class="c muted"' . $span . '>' . ($k + 1) . '</td>' . ($img ? '<td' . $open . '>' . $photos[$k] . '</td>' : '') . '<td' . $open . '><span style="font-weight:bold;font-size:9.6pt;color:#101828">' . $name . '</span>'
                 . ($o['show_sku'] && $i['sku'] !== '' ? '<div style="font-size:8.4pt;color:#667085;margin-top:1mm">Κωδ.: ' . self::e($i['sku']) . '</div>' : '')
                 . (trim($desc) !== '' ? '<div style="font-size:8.6pt;line-height:1.5;color:#475467;margin-top:1.5mm">' . $desc . '</div>' : '') . '</td>'
