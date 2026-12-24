@@ -82,8 +82,9 @@
         + '<span class="wo-thumb">' + (it.thumb ? '<img src="' + esc(it.thumb) + '" alt="" loading="lazy">' : '') + '</span>'
         + f('name', 'Προϊόν' + (it.sku ? ' · ' + esc(it.sku) : '')) + f('qty', 'Ποσότητα', n) + f('price', 'Τιμή ' + esc(WO.currency), 'type="number" step="0.01" inputmode="decimal"') + f('disc', 'Έκπτωση %', n + ' max="100"') + f('vat', 'ΦΠΑ %', n + ' max="100"')
         + '<div class="wo-line"><span>Σύνολο</span><strong></strong></div><button type="button" class="wo-iconbtn" data-del title="Αφαίρεση" aria-label="Αφαίρεση">' + svgBin + '</button></div>'
+        + '<label class="wo-field wo-item-note"><span>Σημειώσεις προϊόντος</span><textarea data-f="note" rows="2" maxlength="2000" placeholder="Προαιρετικά: επιπλέον πληροφορία που δεν υπάρχει στο site. Εμφανίζεται στο PDF.">' + esc(it.note || '') + '</textarea></label>'
         + '<details class="wo-item-more"><summary>Περιγραφή και λεπτομέρειες</summary><div class="wo-grid">' + f('sku', 'Κωδικός') + f('unit', 'Μονάδα (π.χ. τεμ., μ²)') + '</div><textarea data-f="desc">' + esc(it.desc) + '</textarea></details>';
-      $('details', el).addEventListener('toggle', function () { var t = $('textarea', el); if (!t.hidden) rich(t); }, { once: true });
+      $('details', el).addEventListener('toggle', function () { var t = $('[data-f=desc]', el); if (!t.hidden) rich(t); }, { once: true });
       return el;
     }
     function add(it) { items.push(it); list.appendChild(row(it)); }
@@ -186,7 +187,7 @@
 
     var act = {
       pick: function () { picked = 0; $('#wo-picked').textContent = ''; picker.showModal(); q.focus(); search(); },
-      blank: function () { add({ pid: 0, name: '', sku: '', desc: '', img: 0, url: '', unit: '', qty: 1, price: 0, disc: 0, vat: O.vat }); touch(); calc(); $('.wo-item:last-child [data-f=name]', list).focus(); },
+      blank: function () { add({ pid: 0, name: '', sku: '', desc: '', note: '', img: 0, url: '', unit: '', qty: 1, price: 0, disc: 0, vat: O.vat }); touch(); calc(); $('.wo-item:last-child [data-f=name]', list).focus(); },
       discount: function () { var v = prompt('Έκπτωση % σε όλες τις γραμμές:', '10'); if (v === null) return; v = Math.min(100, Math.max(0, num(v))); items.forEach(function (it) { it.disc = v; }); touch(); redraw(); },
       refresh: function (b) {
         var ids = items.map(function (i) { return +i.pid; }).filter(Boolean); if (!ids.length) return toast('Δεν υπάρχουν προϊόντα του καταστήματος στην προσφορά.');

@@ -77,6 +77,7 @@ final class Offer
                 'name' => $text($i['name'] ?? '', 300),
                 'sku' => $text($i['sku'] ?? '', 100),
                 'desc' => self::clean_html($str($i['desc'] ?? '')),
+                'note' => mb_substr(sanitize_textarea_field($str($i['note'] ?? '')), 0, 2000),
                 'img' => $img && wp_attachment_is_image($img) ? $img : 0,
                 'url' => esc_url_raw($str($i['url'] ?? ''), ['http', 'https']),
                 'unit' => $text($i['unit'] ?? '', 20),

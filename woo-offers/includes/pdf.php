@@ -108,25 +108,30 @@ final class Pdf
     private function css(): string
     {
         $a = $this->s['accent']; $on = $this->s['on_accent'];
+        // The accent at 14% on white.
+        $tint = vsprintf('#%02x%02x%02x', array_map(static fn($c) => (int) round(255 - (255 - hexdec($c)) * 0.14), str_split(substr(strlen($a) === 4 ? '#' . $a[1] . $a[1] . $a[2] . $a[2] . $a[3] . $a[3] : $a, 1), 2)));
         return "body{font-family:geom;font-size:9.5pt;color:#1b2432;line-height:1.45}
 p{margin:0 0 2.4mm}ul,ol{margin:0 0 2.4mm;padding-left:5mm}
 .muted{color:#667085}.r{text-align:right}.c{text-align:center}
-h2{font-size:12.5pt;font-weight:bold;margin:7mm 0 3mm;color:#101828;page-break-after:avoid}
+h2{font-size:12.5pt;font-weight:bold;margin:9mm 0 4mm;color:#101828;page-break-after:avoid}
 h2 span{color:$a}
 .rule{background:$a;height:1.6mm;font-size:1pt;line-height:1.6mm}
 table{border-collapse:collapse;width:100%}
 .meta td{padding:1.7mm 1mm;border-bottom:.2mm solid #cfd6e0;font-size:10.5pt;vertical-align:top}
 .meta td.v{text-align:right;font-weight:bold}
 .party td{vertical-align:top;font-size:9pt;line-height:1.5}
-.items th{background:$a;color:$on;font-size:8.2pt;font-weight:bold;padding:2.2mm 1.8mm;text-align:left;vertical-align:middle}
-.items td{padding:2.6mm 1.8mm;border-bottom:.2mm solid #dfe4ec;vertical-align:top;font-size:8.8pt}
+.items th{background:$a;color:$on;font-size:8.2pt;font-weight:bold;padding:3mm 2mm;text-align:left;vertical-align:middle}
+.items td{padding:4.5mm 2mm;line-height:1.65;border-bottom:.2mm solid #dfe4ec;vertical-align:top;font-size:8.8pt}
 .items th.r,.items td.r{text-align:right;white-space:nowrap}
 .items th.c,.items td.c{text-align:center}
-.sum td{padding:1.8mm 3mm;border-bottom:.2mm solid #e4e9f1;font-size:9.4pt}
-.sum td.r{white-space:nowrap}
-.sum .g td{background:$a;color:$on;font-weight:bold;font-size:11.5pt;border:0;padding:2.6mm 3mm}
-.banks th{background:#f1f4f9;text-align:left;font-size:8.4pt;padding:2mm 2.4mm;color:#344054}
-.banks td{padding:2mm 2.4mm;border-bottom:.2mm solid #e4e9f1;font-size:8.8pt}";
+.box{border:.25mm solid $a;border-radius:2.5mm;page-break-inside:avoid;margin-top:7mm}
+.box .t{background:$a;color:$on;font-weight:bold;font-size:10.5pt;padding:2.8mm 4mm;border-radius:2.2mm 2.2mm 0 0}
+.box td,.box th{padding:2.8mm 4mm;font-size:9.4pt;text-align:left;border-bottom:.2mm solid #dfe4ec}
+.box th{font-size:8.6pt;color:#344054;background:#f4f6fa}
+.box td.r{text-align:right;white-space:nowrap}
+.box .last td{border-bottom:0}
+.box .g{background:$tint;border-radius:0 0 2.2mm 2.2mm}
+.box .g td{border:0;font-weight:bold;font-size:11.5pt;padding:3.2mm 4mm;color:#101828}";
     }
 
     private function header(): string
@@ -182,8 +187,8 @@ table{border-collapse:collapse;width:100%}
 
     /**
      * Takes the product attributes ("Label: value" lists) out of a description and returns them as a
-     * two-column specification table with dividers. Other lists stay in the text.
-     * @return array{0:string,1:string} remaining text, table
+     * two-column specification tables. Other lists stay in the text.
+     * @return array{0:string,1:string[]} remaining text, tables
      */
     private static function specs(string $html): array
     {
@@ -200,21 +205,34 @@ table{border-collapse:collapse;width:100%}
             array_push($specs, ...$found);
             return '';
         }, $html);
-        if (!$specs) {
-            return [$html, ''];
-        }
-        $line = 'border:0;border-bottom:0.15mm solid #d5dce6;padding:1mm 0;font-size:8.1pt;vertical-align:top;';
-        $pair = static fn(?array $s): string => $s
-            ? '<td style="' . $line . 'width:18%;color:#667085">' . $s[0] . '</td><td style="' . $line . 'width:29%;text-align:right;font-weight:bold;color:#1b2432">' . $s[1] . '</td>'
-            : '<td style="border:0;padding:0;font-size:2pt;width:18%">&nbsp;</td><td style="border:0;padding:0;font-size:2pt;width:29%">&nbsp;</td>';
+        return [$rest, self::spec_tables($specs)];
+    }
+
+    /** Two-column tables with dividers, cut in pieces so that a long list can continue on the next page. */
+    private static function spec_tables(array $specs): array
+    {
+        $line = 'border:0;border-bottom:0.15mm solid #d5dce6;padding:2mm 0;font-size:8.8pt;vertical-align:top;';
+        $gap = '<td style="border:0;padding:0;font-size:2pt;width:%s%%">&nbsp;</td>';
+        $cells = static fn(?array $s): string => $s
+            ? '<td style="' . $line . 'width:18%;color:#667085">' . $s[0] . '</td><td style="' . $line . 'width:29.5%;text-align:right;font-weight:bold;color:#1b2432">' . $s[1] . '</td>'
+            : sprintf($gap, '18') . sprintf($gap, '29.5');
         if (count($specs) === 1) {
-            return [$rest, '<table style="width:47%"><tr>' . str_replace(['width:18%', 'width:29%'], ['width:38%', 'width:62%'], $pair($specs[0])) . '</tr></table>'];
+            return ['<table style="width:47.5%"><tr>' . str_replace(['width:18%', 'width:29.5%'], ['width:38%', 'width:62%'], $cells($specs[0])) . '</tr></table>'];
         }
+        $tables = [];
         $rows = '';
-        foreach (array_chunk($specs, 2) as $two) {
-            $rows .= '<tr>' . $pair($two[0]) . '<td style="border:0;padding:0;font-size:2pt;width:6%">&nbsp;</td>' . $pair($two[1] ?? null) . '</tr>';
+        $lines = 0;
+        $pairs = array_chunk($specs, 2);
+        foreach ($pairs as $n => $two) {
+            $rows .= '<tr>' . $cells($two[0]) . sprintf($gap, '5') . $cells($two[1] ?? null) . '</tr>';
+            $lines += max(array_map(static fn($s) => 1 + intdiv(mb_strlen(strip_tags($s[1])), 34), $two));
+            if ($lines >= 4 || $n === count($pairs) - 1) {
+                $tables[] = '<table style="width:100%">' . $rows . '</table>';
+                $rows = '';
+                $lines = 0;
+            }
         }
-        return [$rest, '<table style="width:100%">' . $rows . '</table>'];
+        return $tables;
     }
 
     private function items(array $t): string
@@ -240,17 +258,27 @@ table{border-collapse:collapse;width:100%}
             if ($o['show_links'] && $i['url'] !== '') {
                 $name = '<a href="' . esc_url($i['url']) . '" style="color:#101828">' . $name . '</a>';
             }
-            [$desc, $specs] = $o['show_desc'] ? self::specs($this->rich($i['desc'])) : ['', ''];
-            // The attributes get a second row under the product; number and photo span both, which keeps them on one page.
-            $span = $specs !== '' ? ' rowspan="2"' : '';
-            $open = $specs !== '' ? ' style="border-bottom:0"' : '';
-            $h .= '<tr><td class="c muted"' . $span . '>' . ($k + 1) . '</td>' . ($img ? '<td' . $span . '>' . $photos[$k] . '</td>' : '') . '<td' . $open . '><span style="font-weight:bold;font-size:9.6pt;color:#101828">' . $name . '</span>'
-                . ($o['show_sku'] && $i['sku'] !== '' ? '<br><span style="font-size:8.1pt;color:#667085">Κωδ.: ' . self::e($i['sku']) . '</span>' : '')
-                . (trim($desc) !== '' ? '<div style="font-size:8.1pt;color:#475467">' . $desc . '</div>' : '') . '</td>'
+            [$desc, $specs] = $o['show_desc'] ? self::specs($this->rich($i['desc'])) : ['', []];
+            // Attributes and note go under photo and title, over the full width.
+            $under = $specs;
+            if (trim($i['note'] ?? '') !== '') {
+                $under[] = '<table style="width:100%"><tr><td style="border:0;border-left:0.8mm solid ' . $this->s['accent'] . ';background-color:#f4f6fa;padding:2.8mm 4mm;font-size:8.8pt;line-height:1.5;color:#344054"><b>Σημείωση:</b> ' . nl2br(self::e($i['note'])) . '</td></tr></table>';
+            }
+            // The number spans the product and the first row under it, which keeps the two on one page.
+            $span = $under ? ' rowspan="2"' . (count($under) > 1 ? ' style="border-bottom:0"' : '') : '';
+            $open = $under ? ' style="border-bottom:0"' : '';
+            $h .= '<tr><td class="c muted"' . $span . '>' . ($k + 1) . '</td>' . ($img ? '<td' . $open . '>' . $photos[$k] . '</td>' : '') . '<td' . $open . '><span style="font-weight:bold;font-size:9.6pt;color:#101828">' . $name . '</span>'
+                . ($o['show_sku'] && $i['sku'] !== '' ? '<div style="font-size:8.4pt;color:#667085;margin-top:1mm">Κωδ.: ' . self::e($i['sku']) . '</div>' : '')
+                . (trim($desc) !== '' ? '<div style="font-size:8.6pt;line-height:1.5;color:#475467;margin-top:1.5mm">' . $desc . '</div>' : '') . '</td>'
                 . '<td class="r"' . $open . '>' . Offer::num($i['qty']) . ($i['unit'] !== '' ? ' ' . self::e($i['unit']) : '') . '</td><td class="r"' . $open . '>' . Offer::money($i['price']) . '</td>'
                 . ($disc ? '<td class="r"' . $open . '>' . ($i['disc'] > 0 ? '-' . Offer::num($i['disc']) . '%' : '—') . '</td>' : '') . ($mixed ? '<td class="r"' . $open . '>' . Offer::num($i['vat']) . '%</td>' : '')
-                . '<td class="r"' . $open . '><b>' . Offer::money($t['lines'][$k]) . '</b></td></tr>'
-                . ($specs !== '' ? '<tr><td colspan="' . (4 + ($disc ? 1 : 0) + ($mixed ? 1 : 0)) . '" style="padding-top:0">' . $specs . '</td></tr>' : '');
+                . '<td class="r"' . $open . '><b>' . Offer::money($t['lines'][$k]) . '</b></td></tr>';
+            $cols = 4 + ($img ? 1 : 0) + ($disc ? 1 : 0) + ($mixed ? 1 : 0);
+            foreach ($under as $n => $table) {
+                $more = $n < count($under) - 1 ? ';border-bottom:0;padding-bottom:0' : '';
+                $style = ' style="padding-top:' . ($n >= count($specs) ? '3mm' : '0') . $more . '"';
+                $h .= '<tr>' . ($n ? '<td' . $style . '></td>' : '') . '<td colspan="' . $cols . '"' . $style . '>' . $table . '</td></tr>';
+            }
         }
         $h .= '</tbody></table>';
         $row = static fn(string $l, string $v, string $c = ''): string => '<tr' . ($c ? ' class="' . $c . '"' : '') . '><td>' . $l . '</td><td class="r">' . $v . '</td></tr>';
@@ -262,16 +290,17 @@ table{border-collapse:collapse;width:100%}
         foreach ($t['rates'] as $r) {
             $sum .= $row('ΦΠΑ ' . Offer::num($r['rate']) . '%', Offer::money($r['vat']));
         }
-        return $h . '<div style="page-break-inside:avoid;margin-top:5mm"><table><tr><td style="width:46%"></td><td><table class="sum">' . $sum . $row('Τελικό σύνολο', Offer::money($t['gross']), 'g') . '</table></td></tr></table></div>';
+        return $h . '<div class="box"><div class="t">Οικονομική σύνοψη</div><table>' . $sum . '</table><div class="g"><table>' . $row('Τελικό σύνολο', Offer::money($t['gross'])) . '</table></div></div>';
     }
 
     private function banks(): string
     {
         $rows = '';
-        foreach ($this->s['banks'] as $b) {
-            $rows .= '<tr><td><b>' . self::e($b['name']) . '</b></td><td style="white-space:nowrap">' . self::e(trim(chunk_split(preg_replace('/\s+/', '', $b['iban']), 4, ' '))) . '</td><td>' . self::e($b['beneficiary']) . '</td></tr>';
+        $last = count($this->s['banks']) - 1;
+        foreach (array_values($this->s['banks']) as $n => $b) {
+            $rows .= '<tr' . ($n === $last ? ' class="last"' : '') . '><td><b>' . self::e($b['name']) . '</b></td><td style="white-space:nowrap">' . self::e(trim(chunk_split(preg_replace('/\s+/', '', $b['iban']), 4, ' '))) . '</td><td>' . self::e($b['beneficiary']) . '</td></tr>';
         }
-        return $rows === '' ? '' : '<table class="banks" style="page-break-inside:avoid;margin-top:4mm"><thead><tr><th>Τράπεζα</th><th>IBAN</th><th>Δικαιούχος</th></tr></thead><tbody>' . $rows . '</tbody></table>';
+        return $rows === '' ? '' : '<div class="box"><div class="t">Τράπεζες / Λογαριασμοί</div><table><thead><tr><th>Τράπεζα</th><th>IBAN</th><th>Δικαιούχος</th></tr></thead><tbody>' . $rows . '</tbody></table></div>';
     }
 
     private function build(): string

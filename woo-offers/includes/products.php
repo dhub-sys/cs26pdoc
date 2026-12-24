@@ -100,7 +100,7 @@ final class Products
         }
         $img = (int) $p->get_image_id();
         return ['pid' => $p->get_id(), 'name' => self::text($parent ? $parent->get_name() : $p->get_name()), 'sku' => (string) $p->get_sku(),
-            'desc' => Offer::clean_html($desc), 'img' => $img, 'thumb' => self::thumb($img), 'url' => ($parent ?: $p)->get_permalink(),
+            'desc' => Offer::clean_html($desc), 'note' => '', 'img' => $img, 'thumb' => self::thumb($img), 'url' => ($parent ?: $p)->get_permalink(),
             'unit' => '', 'qty' => 1, 'price' => round((float) $p->get_price(), 2), 'disc' => 0, 'vat' => self::vat($p)];
     }
 
