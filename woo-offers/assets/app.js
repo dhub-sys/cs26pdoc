@@ -63,7 +63,7 @@
   function collect(form) {
     var out = {};
     $$('[name]', form).forEach(function (el) {
-      if (el.closest('#wo-items,#wo-banks')) return;
+      if (el.closest('#wo-items,#wo-banks') || (el.type === 'radio' && !el.checked)) return;
       var v = el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.value, p = el.name.split('.');
       if (p.length > 1) (out[p[0]] = out[p[0]] || {})[p[1]] = v; else out[p[0]] = v;
     });
@@ -295,9 +295,17 @@
       $('[data-remove-logo]', el).addEventListener('click', function (e) { if (confirm('Να αφαιρεθεί η εικόνα;')) busy(e.target, api('remove_logo', { kind: el.dataset.logo })).then(function () { img.removeAttribute('src'); el.classList.remove('has-image'); }).catch(fail); });
     });
     setForm.addEventListener('input', touch); setForm.addEventListener('change', touch);
+    var values = function () { var d = collect(setForm); d.banks = $$('.wo-bank', banks).map(function (b) { var o = {}; $$('[data-b]', b).forEach(function (i) { o[i.dataset.b] = i.value; }); return o; }); return d; };
+    // Cover thumbnails follow the colours as they are picked.
+    var covers = $('.wo-covers'), tint = function (c) { return '#' + [1, 3, 5].map(function (i) { return ('0' + Math.round(255 - (255 - parseInt(c.substr(i, 2), 16)) * 0.22).toString(16)).slice(-2); }).join(''); };
+    var paint = function () { var a = setForm.elements.accent.value; covers.style.setProperty('--c-a', a); covers.style.setProperty('--c-t', tint(a)); covers.style.setProperty('--c-o', setForm.elements.on_accent.value); };
+    setForm.elements.accent.addEventListener('input', paint); setForm.elements.on_accent.addEventListener('input', paint);
+    $('#wo-cover-view').addEventListener('click', function (e) {
+      var d = $('#wo-preview'), f = $('iframe', d); f.hidden = true; d.showModal();
+      busy(e.target, api('cover', values(), true)).then(function (blob) { if (f._url) URL.revokeObjectURL(f._url); f._url = URL.createObjectURL(blob); f.src = f._url; f.hidden = false; }).catch(function (x) { d.close(); fail(x); });
+    });
     setForm.addEventListener('submit', function (e) {
-      e.preventDefault(); var d = collect(setForm);
-      d.banks = $$('.wo-bank', banks).map(function (b) { var o = {}; $$('[data-b]', b).forEach(function (i) { o[i.dataset.b] = i.value; }); return o; });
+      e.preventDefault(); var d = values();
       busy(e.submitter, api('settings', d)).then(function () { clean(); toast('Οι ρυθμίσεις αποθηκεύτηκαν.'); }).catch(fail);
     });
   })();

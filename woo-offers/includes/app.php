@@ -210,11 +210,16 @@ final class App
                     self::work(Packages::save_entry($in));
                 case 'entry_delete':
                     self::work(Packages::delete_entry(absint($in['package'] ?? 0), absint($in['id'] ?? 0)));
+                case 'cover':
                 case 'settings':
                 case 'upload':
                 case 'remove_logo':
                     if (!self::can_configure()) {
                         self::json(['error' => 'Δεν έχεις δικαίωμα αλλαγής των ρυθμίσεων.'], 403);
+                    }
+                    if ($action === 'cover') {
+                        Settings::preview($in);
+                        self::output(Pdf::sample_cover(), 'cover.pdf', false);
                     }
                     if ($action === 'settings') {
                         Settings::save($in);
@@ -263,12 +268,24 @@ final class App
             file_put_contents($file, $make());
             $s = Settings::all();
             $headers = ['Content-Type: text/html; charset=UTF-8'];
-            if (is_email($s['email'])) {
-                $headers[] = 'Reply-To: ' . $s['email'];
+            [$from, $name] = Settings::sender();
+            if ($reply = is_email($from) ?: is_email($s['email'])) {
+                $headers[] = 'Reply-To: ' . $reply;
+            }
+            // Last in line, so that the chosen sender also wins over the default one of a mailer plugin; for this message only.
+            $as_from = static fn() => $from;
+            $as_name = static fn() => $name;
+            if ($from !== '') {
+                add_filter('wp_mail_from', $as_from, PHP_INT_MAX);
+                add_filter('wp_mail_from_name', $as_name, PHP_INT_MAX);
             }
             $body = '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#172033">' . nl2br(esc_html(sanitize_textarea_field((string) ($in['body'] ?? '')))) . '</div>';
             $ok = wp_mail($to, sanitize_text_field((string) ($in['subject'] ?? '')) ?: $subject, $body, $headers, [$file]);
         } finally {
+            if (isset($as_from)) {
+                remove_filter('wp_mail_from', $as_from, PHP_INT_MAX);
+                remove_filter('wp_mail_from_name', $as_name, PHP_INT_MAX);
+            }
             @unlink($file);
             @rmdir($dir);
         }

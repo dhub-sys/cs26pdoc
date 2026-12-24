@@ -125,8 +125,7 @@ class Pdf
     private function css(): string
     {
         $a = $this->s['accent']; $on = $this->s['on_accent'];
-        // The accent at 14% on white.
-        $tint = vsprintf('#%02x%02x%02x', array_map(static fn($c) => (int) round(255 - (255 - hexdec($c)) * 0.14), str_split(substr(strlen($a) === 4 ? '#' . $a[1] . $a[1] . $a[2] . $a[2] . $a[3] . $a[3] : $a, 1), 2)));
+        $tint = self::tint($a, .14);
         return "body{font-family:geom;font-size:9.5pt;color:#1b2432;line-height:1.45}
 p{margin:0 0 2.4mm}ul,ol{margin:0 0 2.4mm;padding-left:5mm}
 .muted{color:#667085}.r{text-align:right}.c{text-align:center}
@@ -143,8 +142,10 @@ table{border-collapse:collapse;width:100%}
 .items th.c,.items td.c{text-align:center}
 .box{border:.25mm solid $a;border-radius:2.5mm;page-break-inside:avoid}
 .box .t{background:$a;color:$on;font-weight:bold;font-size:10.5pt;padding:2.8mm 4mm;border-radius:2.2mm 2.2mm 0 0}
-.box td,.box th{padding:2.8mm 4mm;font-size:9.4pt;text-align:left;border-bottom:.2mm solid #dfe4ec}
-.box th{font-size:8.6pt;color:#344054;background:#f4f6fa}
+.box td{padding:2.8mm 4mm;font-size:9.4pt;text-align:left;border-bottom:.2mm solid #dfe4ec}
+.box .h{background:#f4f6fa}
+.box .h td{font-size:8.6pt;font-weight:bold;color:#344054}
+.box .b td{font-size:8.8pt}
 .box td.r{text-align:right;white-space:nowrap}
 .box .last td{border-bottom:0}
 .box .g{background:$tint;border-radius:0 0 2.2mm 2.2mm}
@@ -196,45 +197,66 @@ table{border-collapse:collapse;width:100%}
         return '<div style="font-size:22pt;font-weight:bold;line-height:1.25;color:#101828">' . $title . ($sub !== '' ? '<br><span style="font-size:15pt;font-weight:normal">' . self::e($sub) . '</span>' : '') . '</div>';
     }
 
-    /** First page: the title over a slanted block in the main colour that carries the customer and the document details. */
+    /** First page, in the design chosen in the settings. */
     private function cover(): void
     {
         $c = $this->o['customer']; $s = $this->s; $pdf = $this->pdf;
+        $d = Cover::design(Cover::style());
         [$title, $sub] = $this->heading();
-        $pdf->imageVars['cover'] = '<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="297mm" viewBox="0 0 210 297">'
-            . '<polygon points="0,181 210,143 210,147 0,185" fill="#1b2432"/><polygon points="0,189 210,151 210,297 0,297" fill="' . $s['accent'] . '"/></svg>';
+        $colours = ['{a}' => $s['accent'], '{o}' => $s['on_accent'], '{t}' => self::tint($s['accent'], .22)];
+        $pdf->imageVars['cover'] = Cover::svg(strtr($d['art'], $colours));
         $pdf->Image('var:cover', 0, 0, 210, 297, 'svg', '', true, false);
         // Boxes that are too full shrink instead of running over.
-        $box = static function (float $x, float $y, float $w, float $h, string $html) use ($pdf): void {
+        $put = static function (string $place, string $html) use ($pdf, $d, $colours): void {
+            [$x, $y, $w, $h, $align, $colour] = $d[$place];
             if ($html !== '') {
-                $pdf->WriteFixedPosHTML($html, $x, $y, $w, $h, 'auto');
+                $pdf->WriteFixedPosHTML('<div style="text-align:' . $align . ';color:' . strtr($colour, $colours) . '">' . $html . '</div>', $x, $y, $w, $h, 'auto');
             }
         };
-        $logo = $this->image(Settings::logo_path('logo'), 'height:' . (float) $s['logo_mm'] . 'mm;max-width:66mm');
-        $box(16, 16, 68, 48, $logo ?: '<b style="font-size:20pt;color:#101828">' . self::e($s['company']) . '</b>');
-        $box(88, 16, 106, 48, '<div style="text-align:right;font-size:8.4pt;line-height:1.7;color:#475467">' . $this->company() . '</div>');
-        $box(16, 96, 150, 48, '<div style="width:16mm;height:1.4mm;background:' . $s['accent'] . ';font-size:1pt;line-height:1"></div><div style="height:5mm;font-size:1pt;line-height:1"></div><div style="font-size:21pt;font-weight:bold;line-height:1.2;color:#101828">' . $title . '</div>'
-            . ($sub !== '' ? '<div style="height:2mm;font-size:1pt;line-height:1"></div><div style="font-size:12.5pt;line-height:1.4;color:#475467">' . self::e($sub) . '</div>' : ''));
         // Margins are not kept in fixed boxes; empty blocks are.
         $gap = static fn(float $mm): string => '<div style="height:' . $mm . 'mm;font-size:1pt;line-height:1"></div>';
-        $on = 'color:' . $s['on_accent'] . ';';
+        $logo = $this->image(Settings::logo_path('logo'), 'height:' . (float) $s['logo_mm'] . 'mm;max-width:' . min(100, $d['logo'][2] - 2) . 'mm');
+        $put('logo', $logo ?: '<b style="font-size:20pt">' . self::e($s['company']) . '</b>');
+        $put('company', '<div style="font-size:8.4pt;line-height:1.7">' . $this->company() . '</div>');
+        $put('title', '<div style="font-size:21pt;font-weight:bold;line-height:1.2">' . $title . '</div>'
+            . ($sub !== '' ? $gap(2) . '<div style="font-size:12.5pt;line-height:1.4;color:' . strtr($d['title'][6], $colours) . '">' . self::e($sub) . '</div>' : ''));
         $vat = $c['vat_no'] !== '' ? 'ΑΦΜ: ' . $c['vat_no'] : '';
-        $lines = array_filter([$c['contact'], ...(mb_strlen($c['address']) > 34 ? [$c['address'], $vat] : [self::joined([$c['address'], $vat])]), self::joined([$c['phone'], $c['email']])], 'strlen');
-        $to = $c['name'] !== '' || $lines;
-        if ($to) {
-            $box(16, 208, 94, 74, '<div style="' . $on . 'font-size:8.6pt">Προς</div>' . $gap(1) . '<div style="' . $on . 'font-size:16pt;font-weight:bold;line-height:1.25">' . self::e($c['name']) . '</div>' . $gap(2.5)
-                . '<div style="' . $on . 'font-size:9.4pt;line-height:1.7">' . implode('<br>', array_map(static fn($l) => self::e($l), $lines)) . '</div>');
+        $wide = $d['to'][2] > 60;
+        $lines = array_filter([$c['contact'], ...(!$wide || mb_strlen($c['address']) > 34 ? [$c['address'], $vat] : [self::joined([$c['address'], $vat])]), ...($wide ? [self::joined([$c['phone'], $c['email']])] : [$c['phone'], $c['email']])], 'strlen');
+        if ($c['name'] !== '' || $lines) {
+            $put('to', '<div style="font-size:8.6pt">Προς</div>' . $gap(1) . '<div style="font-size:16pt;font-weight:bold;line-height:1.25">' . self::e($c['name']) . '</div>' . $gap(2.5)
+                . '<div style="font-size:9.4pt;line-height:1.7">' . implode('<br>', array_map(static fn($l) => self::e($l), $lines)) . '</div>');
         }
+        $facts = array_filter($this->facts(), 'strlen');
+        // Details in one centred line share the width; the others keep their columns.
+        $cols = $d['cols'] === 4 ? max(1, count($facts)) : $d['cols'];
+        $cell = 'color:' . strtr($d['facts'][5], $colours) . ';text-align:' . $d['facts'][4] . ';width:' . round($d['facts'][2] / $cols - 1, 1) . 'mm;padding:0 ' . ($d['facts'][4] === 'center' ? '0' : '2mm') . ' 7mm 0;vertical-align:top;font-size:12pt;font-weight:bold;line-height:1.5';
         $cells = [];
-        foreach (array_filter($this->facts(), 'strlen') as $k => $v) {
-            $cells[] = '<td style="' . $on . 'width:36mm;padding:0 2mm 7mm 0;vertical-align:top;font-size:12pt;font-weight:bold;line-height:1.5"><span style="font-size:8.6pt;font-weight:normal">' . $k . '</span><br>' . self::e($v) . '</td>';
+        foreach ($facts as $k => $v) {
+            $cells[] = '<td style="' . $cell . '"><span style="font-size:8.6pt;font-weight:normal">' . $k . '</span><br>' . self::e($v) . '</td>';
         }
-        // In pairs: number and code (or date), then the dates.
         $rows = '';
-        foreach (array_chunk($cells, 2) as $two) {
-            $rows .= '<tr>' . implode('', $two) . (count($two) < 2 ? '<td style="width:36mm"></td>' : '') . '</tr>';
+        foreach (array_chunk($cells, $cols) as $row) {
+            $rows .= '<tr>' . implode('', array_pad($row, $cols, '<td style="' . $cell . '"></td>')) . '</tr>';
         }
-        $box($to ? 120 : 16, 208, 74, 74, '<table style="width:74mm">' . $rows . '</table>');
+        $put('facts', $rows === '' ? '' : '<table style="width:' . ($d['facts'][2] - $cols * 1) . 'mm">' . $rows . '</table>');
+    }
+
+    /** The first page alone, with sample details, to try a design. */
+    public static function sample_cover(): string
+    {
+        $me = new static(array_merge(Offer::blank(), ['number' => '2026-001', 'code' => 'PRJ-10', 'title' => 'Τίτλος έργου', 'cover' => 1, 'customer' => ['name' => 'Παράδειγμα ΑΕ', 'vat_no' => '099999999',
+            'contact' => 'Μαρία Παπαδοπούλου', 'address' => 'Ερμού 10, Αθήνα', 'phone' => '210 1234567', 'email' => 'info@example.com']]));
+        $me->pdf->AddPageByArray(['margin-top' => 16, 'margin-bottom' => 10]);
+        $me->cover();
+        return $me->pdf->Output('', 'S');
+    }
+
+    /** A colour mixed with white. */
+    public static function tint(string $c, float $part): string
+    {
+        $c = strlen($c) === 4 ? '#' . $c[1] . $c[1] . $c[2] . $c[2] . $c[3] . $c[3] : $c;
+        return vsprintf('#%02x%02x%02x', array_map(static fn($x) => (int) round(255 - (255 - hexdec($x)) * $part), str_split(substr($c, 1), 2)));
     }
 
     /**
@@ -391,12 +413,14 @@ table{border-collapse:collapse;width:100%}
 
     protected function banks(): string
     {
+        $row = static fn(array $c, string $class = ''): string => '<tr' . $class . '><td style="width:40mm">' . $c[0] . '</td><td style="width:66mm;white-space:nowrap">' . $c[1] . '</td><td style="width:71mm">' . $c[2] . '</td></tr>';
         $rows = '';
         $last = count($this->s['banks']) - 1;
         foreach (array_values($this->s['banks']) as $n => $b) {
-            $rows .= '<tr' . ($n === $last ? ' class="last"' : '') . '><td><b>' . self::e($b['name']) . '</b></td><td style="white-space:nowrap">' . self::e(trim(chunk_split(preg_replace('/\s+/', '', $b['iban']), 4, ' '))) . '</td><td>' . self::e($b['beneficiary']) . '</td></tr>';
+            $rows .= $row(['<b>' . self::e($b['name']) . '</b>', self::e(trim(chunk_split(preg_replace('/\s+/', '', $b['iban']), 4, ' '))), self::e($b['beneficiary'])], $n === $last ? ' class="last"' : '');
         }
-        return $rows === '' ? '' : $this->box('banks') . '<div class="t">Τράπεζες / Λογαριασμοί</div><table><thead><tr><th>Τράπεζα</th><th>IBAN</th><th>Δικαιούχος</th></tr></thead><tbody>' . $rows . '</tbody></table></div>';
+        // The column titles stand in their own block: mPDF paints the background of header cells over the title above them.
+        return $rows === '' ? '' : $this->box('banks') . '<div class="t">Τράπεζες / Λογαριασμοί</div><div class="h"><table>' . $row(['Τράπεζα', 'IBAN', 'Δικαιούχος']) . '</table></div><div class="b"><table>' . $rows . '</table></div></div>';
     }
 
     private function build(): string

@@ -142,6 +142,8 @@ final class Offer
         foreach (['number', 'code', 'offer_date', 'status', 'title'] as $k) {
             $data[$k] = $row[$k];
         }
+        // Offers of older versions lack the newer fields of a line.
+        $data['items'] = array_map(static fn($i) => (array) $i + ['note' => '', 'brk' => 0, 'gap' => self::GAP], (array) $data['items']);
         $data['id'] = (int) $row['id'];
         $data['sent_at'] = $row['sent_at'];
         return $data;

@@ -21,7 +21,7 @@ final class Settings
             'vat_rate' => 24, 'price_mode' => 'auto', 'offer_incl' => 1,
             'pull_short' => 1, 'pull_attributes' => 1, 'pull_long' => 0,
             'number_format' => '{year}-{num}', 'number_pad' => 3, 'valid_days' => 30,
-            'cover' => 1, 'show_images' => 1, 'show_sku' => 1, 'show_desc' => 1, 'show_links' => 0, 'show_banks' => 1,
+            'cover' => 1, 'cover_style' => 'slant', 'mail_from' => '', 'mail_from_name' => '', 'show_images' => 1, 'show_sku' => 1, 'show_desc' => 1, 'show_links' => 0, 'show_banks' => 1,
             'sum_brk' => 0, 'sum_gap' => 7, 'banks_brk' => 0, 'banks_gap' => 7,
             'spec_cols' => 2, 'spec_style' => 'divider', 'spec_size' => 'small',
             'doc_title' => 'Οικονομική προσφορά', 'intro' => '', 'footer' => '',
@@ -44,7 +44,12 @@ final class Settings
         self::$cache = null;
     }
 
-    public static function save(array $in): void
+    public static function save(array $in): void { self::store(self::sanitize($in)); }
+
+    /** Uses unsaved settings for the rest of this request. */
+    public static function preview(array $in): void { self::$cache = self::sanitize($in); }
+
+    private static function sanitize(array $in): array
     {
         $s = self::all();
         $text = static fn(string $k): string => sanitize_text_field((string) ($in[$k] ?? ''));
@@ -52,6 +57,13 @@ final class Settings
             $s[$k] = $text($k);
         }
         $s['email'] = sanitize_email((string) ($in['email'] ?? ''));
+        $from = trim((string) ($in['mail_from'] ?? ''));
+        if ($from !== '' && !is_email($from)) {
+            throw new \RuntimeException('Το email αποστολέα δεν είναι έγκυρο.');
+        }
+        $s['mail_from'] = sanitize_email($from);
+        $s['mail_from_name'] = self::plain_name($text('mail_from_name'));
+        $s['cover_style'] = isset(Cover::STYLES[$in['cover_style'] ?? '']) ? $in['cover_style'] : 'slant';
         foreach (['address', 'mail_body'] as $k) {
             $s[$k] = sanitize_textarea_field((string) ($in[$k] ?? ''));
         }
@@ -84,7 +96,7 @@ final class Settings
                 $s['banks'][] = $row;
             }
         }
-        self::store($s);
+        return $s;
     }
 
     /** Stores an uploaded logo. SVG is refused on purpose. */
@@ -134,6 +146,16 @@ final class Settings
         $rel = (string) self::get($key);
         $path = $rel !== '' ? wp_get_upload_dir()['basedir'] . '/' . $rel : '';
         return $path !== '' && is_file($path) ? $path : '';
+    }
+
+    /** Without the characters that have a meaning in a mail header. */
+    private static function plain_name(string $v): string { return trim(preg_replace('/[<>",\s]+/u', ' ', $v)); }
+
+    /** Sender shown to customers: [address, name]; an empty address leaves the choice to WordPress. */
+    public static function sender(): array
+    {
+        $s = self::all();
+        return [$s['mail_from'], $s['mail_from_name'] !== '' ? $s['mail_from_name'] : self::plain_name($s['company'])];
     }
 
     /** Whether the prices typed in WooCommerce include VAT. */
