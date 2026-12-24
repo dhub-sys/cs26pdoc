@@ -207,7 +207,7 @@
       mail: function () {
         if (dirty) return toast('Αποθηκεύστε πρώτα τις αλλαγές.', true);
         var d = $('#wo-mail'), f = $('form', d), v = collect(offerForm), day = function (x) { return x ? x.split('-').reverse().join('/') : '—'; };
-        var map = { '{number}': v.number, '{customer}': v.customer.name, '{company}': O.company, '{title}': v.title, '{date}': day(v.offer_date), '{valid_until}': day(v.valid_until), '{total}': money(calc()) };
+        var map = { '{number}': v.number, '{code}': v.code, '{customer}': v.customer.name, '{company}': O.company, '{title}': v.title, '{date}': day(v.offer_date), '{valid_until}': day(v.valid_until), '{total}': money(calc()) };
         var fillIn = function (s) { return s.replace(/\{\w+\}/g, function (k) { return k in map ? map[k] : k; }); };
         f.elements.to.value = v.customer.email; f.elements.subject.value = fillIn(O.mail.subject); f.elements.body.value = fillIn(O.mail.body); d.showModal();
       },

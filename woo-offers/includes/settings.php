@@ -22,6 +22,7 @@ final class Settings
             'pull_short' => 1, 'pull_attributes' => 1, 'pull_long' => 0,
             'number_format' => '{year}-{num}', 'number_pad' => 3, 'valid_days' => 30,
             'cover' => 1, 'show_images' => 1, 'show_sku' => 1, 'show_desc' => 1, 'show_links' => 0, 'show_banks' => 1,
+            'sum_brk' => 0, 'sum_gap' => 7, 'banks_brk' => 0, 'banks_gap' => 7,
             'spec_cols' => 2, 'spec_style' => 'divider', 'spec_size' => 'small',
             'doc_title' => 'Οικονομική προσφορά', 'intro' => '', 'footer' => '',
             'payment' => '', 'terms' => '<p>Η προσφορά ισχύει έως την ημερομηνία που αναγράφεται και για τις ποσότητες που περιλαμβάνει.</p>',
@@ -57,8 +58,11 @@ final class Settings
         foreach (['intro', 'payment', 'terms'] as $k) {
             $s[$k] = Offer::clean_html((string) ($in[$k] ?? ''));
         }
-        foreach (['sidebar_white', 'pull_short', 'pull_attributes', 'pull_long', 'offer_incl', 'cover', 'show_images', 'show_sku', 'show_desc', 'show_links', 'show_banks'] as $k) {
+        foreach (['sidebar_white', 'pull_short', 'pull_attributes', 'pull_long', 'offer_incl', 'cover', 'show_images', 'show_sku', 'show_desc', 'show_links', 'show_banks', 'sum_brk', 'banks_brk'] as $k) {
             $s[$k] = empty($in[$k]) ? 0 : 1;
+        }
+        foreach (Offer::GAPS as $k) {
+            $s[$k] = Offer::gap($in[$k] ?? '', 7);
         }
         $s['accent'] = sanitize_hex_color((string) ($in['accent'] ?? '')) ?: '#1d4ed8';
         $s['on_accent'] = sanitize_hex_color((string) ($in['on_accent'] ?? '')) ?: '#ffffff';

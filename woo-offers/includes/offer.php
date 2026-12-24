@@ -9,13 +9,17 @@ final class Offer
     const STATUSES = ['draft' => 'Πρόχειρη', 'sent' => 'Απεσταλμένη', 'accepted' => 'Αποδεκτή', 'rejected' => 'Απορρίφθηκε'];
     /** Distance between two products in the PDF, in mm, unless the line says otherwise. */
     const GAP = 9;
-    const FLAGS = ['cover', 'show_images', 'show_sku', 'show_desc', 'show_links', 'show_banks'];
+    const FLAGS = ['cover', 'show_images', 'show_sku', 'show_desc', 'show_links', 'show_banks', 'sum_brk', 'banks_brk'];
+    /** Distance of the totals and of the bank accounts from what precedes them, in mm. */
+    const GAPS = ['sum_gap', 'banks_gap'];
 
     public static function clamp($v, float $min, float $max): float
     {
         $v = is_numeric($v) ? (float) $v : 0.0;
         return is_finite($v) ? max($min, min($max, $v)) : $min;
     }
+
+    public static function gap($v, float $default): float { return is_numeric($v) ? round(self::clamp($v, 0, 200), 1) : $default; }
 
     public static function clean_html(string $html): string
     {
@@ -33,13 +37,16 @@ final class Offer
     public static function blank(): array
     {
         $s = Settings::all();
-        $o = ['id' => 0, 'number' => self::next_number(false), 'offer_date' => wp_date('Y-m-d'),
+        $o = ['id' => 0, 'number' => self::next_number(false), 'code' => '', 'offer_date' => wp_date('Y-m-d'),
             'valid_until' => $s['valid_days'] ? wp_date('Y-m-d', time() + $s['valid_days'] * DAY_IN_SECONDS) : '', 'status' => 'draft', 'title' => '',
             'customer' => ['name' => '', 'vat_no' => '', 'contact' => '', 'address' => '', 'phone' => '', 'email' => ''],
             'incl' => (int) $s['offer_incl'], 'doc_title' => $s['doc_title'], 'intro' => $s['intro'], 'payment' => $s['payment'], 'terms' => $s['terms'],
             'notes' => '', 'items' => []];
         foreach (self::FLAGS as $f) {
             $o[$f] = (int) $s[$f];
+        }
+        foreach (self::GAPS as $f) {
+            $o[$f] = (float) $s[$f];
         }
         return $o;
     }
@@ -53,6 +60,7 @@ final class Offer
         $o = [
             'id' => absint($in['id'] ?? 0),
             'number' => $text($in['number'] ?? '', 60),
+            'code' => $text($in['code'] ?? '', 60),
             'offer_date' => self::date($in['offer_date'] ?? '', wp_date('Y-m-d')),
             'valid_until' => self::date($in['valid_until'] ?? '', ''),
             'status' => isset(self::STATUSES[$str($in['status'] ?? '')]) ? $in['status'] : 'draft',
@@ -70,6 +78,9 @@ final class Offer
         foreach (self::FLAGS as $f) {
             $o[$f] = empty($in[$f]) ? 0 : 1;
         }
+        foreach (self::GAPS as $f) {
+            $o[$f] = self::gap($in[$f] ?? '', 7);
+        }
         foreach (array_slice((array) ($in['items'] ?? []), 0, 300) as $i) {
             $i = (array) $i;
             $pid = absint($i['pid'] ?? 0);
@@ -81,7 +92,7 @@ final class Offer
                 'desc' => self::clean_html($str($i['desc'] ?? '')),
                 'note' => mb_substr(sanitize_textarea_field($str($i['note'] ?? '')), 0, 2000),
                 'brk' => empty($i['brk']) ? 0 : 1,
-                'gap' => is_numeric($i['gap'] ?? '') ? round(self::clamp($i['gap'], 0, 200), 1) : self::GAP,
+                'gap' => self::gap($i['gap'] ?? '', self::GAP),
                 'img' => $img && wp_attachment_is_image($img) ? $img : 0,
                 'url' => esc_url_raw($str($i['url'] ?? ''), ['http', 'https']),
                 'unit' => $text($i['unit'] ?? '', 20),
@@ -128,7 +139,7 @@ final class Offer
             return null;
         }
         $data = array_merge(self::blank(), (array) json_decode($row['data'], true));
-        foreach (['number', 'offer_date', 'status', 'title'] as $k) {
+        foreach (['number', 'code', 'offer_date', 'status', 'title'] as $k) {
             $data[$k] = $row[$k];
         }
         $data['id'] = (int) $row['id'];
@@ -171,10 +182,10 @@ final class Offer
         $id = $o['id'];
         $t = self::totals($o);
         $now = current_time('mysql');
-        $row = ['number' => $o['number'], 'offer_date' => $o['offer_date'], 'status' => $o['status'], 'customer' => $o['customer']['name'], 'email' => $o['customer']['email'],
+        $row = ['number' => $o['number'], 'code' => $o['code'], 'offer_date' => $o['offer_date'], 'status' => $o['status'], 'customer' => $o['customer']['name'], 'email' => $o['customer']['email'],
             'title' => $o['title'], 'net' => $t['net'], 'vat' => $t['vat'], 'gross' => $t['gross'], 'updated_at' => $now];
         $data = $o;
-        unset($data['id'], $data['number'], $data['offer_date'], $data['status'], $data['title']);
+        unset($data['id'], $data['number'], $data['code'], $data['offer_date'], $data['status'], $data['title']);
         $row['data'] = wp_json_encode($data, JSON_UNESCAPED_UNICODE);
         $taken = static fn(string $n): bool => (bool) $wpdb->get_var($wpdb->prepare("SELECT id FROM $table WHERE number=%s AND id<>%d", $n, $id));
         if ($taken($row['number'])) {
@@ -210,7 +221,7 @@ final class Offer
             throw new \RuntimeException('Η προσφορά δεν υπάρχει πλέον.');
         }
         $b = self::blank();
-        return self::save(self::sanitize(array_merge($o, ['id' => 0, 'number' => '', 'status' => 'draft', 'offer_date' => $b['offer_date'], 'valid_until' => $b['valid_until']])));
+        return self::save(self::sanitize(array_merge($o, ['id' => 0, 'number' => '', 'code' => '', 'status' => 'draft', 'offer_date' => $b['offer_date'], 'valid_until' => $b['valid_until']])));
     }
 
     public static function delete(int $id): void
@@ -232,8 +243,8 @@ final class Offer
         $where = ['1=1']; $args = [];
         if (($f['q'] ?? '') !== '') {
             $like = '%' . $wpdb->esc_like($f['q']) . '%';
-            $where[] = '(number LIKE %s OR customer LIKE %s OR title LIKE %s OR email LIKE %s)';
-            array_push($args, $like, $like, $like, $like);
+            $where[] = '(number LIKE %s OR code LIKE %s OR customer LIKE %s OR title LIKE %s OR email LIKE %s)';
+            array_push($args, $like, $like, $like, $like, $like);
         }
         if ($f['year'] ?? 0) {
             $where[] = 'offer_date BETWEEN %s AND %s';
@@ -242,8 +253,8 @@ final class Offer
         $prep = static fn(string $sql, array $a): string => $a ? $wpdb->prepare($sql, $a) : $sql;
         $w = implode(' AND ', $where);
         $stats = [];
-        foreach ($wpdb->get_results($prep("SELECT status, COUNT(*) n, SUM(gross) g FROM $t WHERE $w GROUP BY status", $args), ARRAY_A) as $r) {
-            $stats[$r['status']] = ['n' => (int) $r['n'], 'g' => (float) $r['g']];
+        foreach ($wpdb->get_results($prep("SELECT status, COUNT(*) n, SUM(gross) g, SUM(net) net FROM $t WHERE $w GROUP BY status", $args), ARRAY_A) as $r) {
+            $stats[$r['status']] = ['n' => (int) $r['n'], 'g' => (float) $r['g'], 'net' => (float) $r['net']];
         }
         if (isset(self::STATUSES[$f['status'] ?? ''])) {
             $w .= ' AND status=%s';
@@ -253,7 +264,7 @@ final class Offer
         $total = (int) $wpdb->get_var($prep("SELECT COUNT(*) FROM $t WHERE $w", $args));
         $pages = max(1, (int) ceil($total / $per));
         $page = min($pages, max(1, (int) ($f['page'] ?? 1)));
-        $rows = $wpdb->get_results($wpdb->prepare("SELECT id,number,offer_date,status,customer,title,net,gross FROM $t WHERE $w ORDER BY offer_date DESC, id DESC LIMIT %d OFFSET %d", array_merge($args, [$per, ($page - 1) * $per])), ARRAY_A);
+        $rows = $wpdb->get_results($wpdb->prepare("SELECT id,number,code,offer_date,status,customer,title,net,gross FROM $t WHERE $w ORDER BY offer_date DESC, id DESC LIMIT %d OFFSET %d", array_merge($args, [$per, ($page - 1) * $per])), ARRAY_A);
         return compact('rows', 'stats', 'total', 'page', 'pages');
     }
 
@@ -285,7 +296,7 @@ final class Offer
     /** Placeholders usable in texts and emails. */
     public static function vars(array $o): array
     {
-        return ['{number}' => $o['number'], '{customer}' => $o['customer']['name'], '{company}' => Settings::get('company'), '{title}' => $o['title'],
+        return ['{number}' => $o['number'], '{code}' => $o['code'] ?? '', '{customer}' => $o['customer']['name'], '{company}' => Settings::get('company'), '{title}' => $o['title'],
             '{date}' => self::dmy($o['offer_date']), '{valid_until}' => self::dmy($o['valid_until']) ?: '—', '{total}' => self::money(self::totals($o)['gross'])];
     }
 }

@@ -23,6 +23,7 @@ final class Install
         dbDelta('CREATE TABLE ' . self::offers() . " (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   number varchar(60) NOT NULL,
+  code varchar(60) NOT NULL DEFAULT '',
   offer_date date NOT NULL,
   status varchar(12) NOT NULL DEFAULT 'draft',
   customer varchar(191) NOT NULL DEFAULT '',

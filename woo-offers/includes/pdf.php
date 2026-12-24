@@ -124,7 +124,7 @@ table{border-collapse:collapse;width:100%}
 .items td{padding:4.5mm 2mm;line-height:1.65;border-bottom:.2mm solid #dfe4ec;vertical-align:top;font-size:8.8pt}
 .items th.r,.items td.r{text-align:right;white-space:nowrap}
 .items th.c,.items td.c{text-align:center}
-.box{border:.25mm solid $a;border-radius:2.5mm;page-break-inside:avoid;margin-top:7mm}
+.box{border:.25mm solid $a;border-radius:2.5mm;page-break-inside:avoid}
 .box .t{background:$a;color:$on;font-weight:bold;font-size:10.5pt;padding:2.8mm 4mm;border-radius:2.2mm 2.2mm 0 0}
 .box td,.box th{padding:2.8mm 4mm;font-size:9.4pt;text-align:left;border-bottom:.2mm solid #dfe4ec}
 .box th{font-size:8.6pt;color:#344054;background:#f4f6fa}
@@ -149,18 +149,20 @@ table{border-collapse:collapse;width:100%}
         return '<table style="border-top:.35mm solid #1b2432"><tr><td class="muted" style="font-size:8pt;padding-top:2mm">' . $text . '</td><td style="width:13mm;background:' . $s['accent'] . ';color:' . $s['on_accent'] . ';text-align:center;padding:1.6mm 0;font-size:10pt">{PAGENO}</td></tr></table>';
     }
 
+    /** The business in up to four lines. */
     private function company(): string
     {
         $s = $this->s;
-        $line = static fn(string $label, string $v): string => $v !== '' ? '<br>' . $label . self::e($v) : '';
-        return '<b style="font-size:11pt">' . self::e($s['company']) . '</b>' . $line('', $s['activity']) . ($s['address'] !== '' ? '<br>' . nl2br(self::e($s['address'])) : '')
-            . $line('ΑΦΜ: ', $s['vat_no']) . $line('Τηλ.: ', $s['phone']) . $line('', $s['email']) . $line('', $s['website']);
+        $lines = [$s['activity'], self::joined([preg_replace('/\s*\R\s*/u', ', ', trim($s['address'])), $s['vat_no'] !== '' ? 'ΑΦΜ: ' . $s['vat_no'] : '']), self::joined([$s['phone'], $s['email'], $s['website']])];
+        return '<b style="font-size:11pt">' . self::e($s['company']) . '</b>' . implode('', array_map(static fn($l) => '<br>' . self::e($l), array_filter($lines, 'strlen')));
     }
+
+    private static function joined(array $parts): string { return implode('  ·  ', array_filter($parts, 'strlen')); }
 
     private function meta(): string
     {
         $o = $this->o; $c = $o['customer'];
-        $rows = ['Αρ. προσφοράς' => $o['number'], 'Ημερομηνία' => Offer::dmy($o['offer_date']), 'Ισχύει έως' => Offer::dmy($o['valid_until']),
+        $rows = ['Αρ. προσφοράς' => $o['number'], 'Κωδικός προσφοράς' => $o['code'], 'Ημερομηνία' => Offer::dmy($o['offer_date']), 'Ισχύει έως' => Offer::dmy($o['valid_until']),
             'Πελάτης' => $c['name'], 'ΑΦΜ' => $c['vat_no'], 'Υπεύθυνος επικοινωνίας' => $c['contact'], 'Διεύθυνση' => $c['address'],
             'Τηλέφωνο' => $c['phone'], 'Email' => $c['email']];
         $h = '<table class="meta">';
@@ -190,24 +192,31 @@ table{border-collapse:collapse;width:100%}
                 $pdf->WriteFixedPosHTML($html, $x, $y, $w, $h, 'auto');
             }
         };
-        $logo = $this->image(Settings::logo_path('logo'), 'height:' . (float) $s['logo_mm'] . 'mm;max-width:85mm');
-        $box(16, 16, 88, 48, $logo ?: '<b style="font-size:20pt;color:#101828">' . self::e($s['company']) . '</b>');
-        $box(110, 16, 84, 48, '<div style="text-align:right;font-size:8.8pt;line-height:1.55;color:#475467">' . $this->company() . '</div>');
-        $box(16, 82, 178, 62, '<div style="font-size:34pt;font-weight:bold;line-height:1.12;color:#101828">' . ($this->plain($o['doc_title']) ?: 'Προσφορά') . '</div>'
-            . ($o['title'] !== '' ? '<div style="font-size:15pt;line-height:1.35;color:#475467;margin-top:4mm">' . self::e($o['title']) . '</div>' : ''));
+        $logo = $this->image(Settings::logo_path('logo'), 'height:' . (float) $s['logo_mm'] . 'mm;max-width:66mm');
+        $box(16, 16, 68, 48, $logo ?: '<b style="font-size:20pt;color:#101828">' . self::e($s['company']) . '</b>');
+        $box(88, 16, 106, 48, '<div style="text-align:right;font-size:8.4pt;line-height:1.7;color:#475467">' . $this->company() . '</div>');
+        $box(16, 96, 150, 48, '<div style="width:16mm;height:1.4mm;background:' . $s['accent'] . ';font-size:1pt;line-height:1"></div><div style="height:5mm;font-size:1pt;line-height:1"></div><div style="font-size:21pt;font-weight:bold;line-height:1.2;color:#101828">' . ($this->plain($o['doc_title']) ?: 'Προσφορά') . '</div>'
+            . ($o['title'] !== '' ? '<div style="height:2mm;font-size:1pt;line-height:1"></div><div style="font-size:12.5pt;line-height:1.4;color:#475467">' . self::e($o['title']) . '</div>' : ''));
         // Margins are not kept in fixed boxes; empty blocks are.
         $gap = static fn(float $mm): string => '<div style="height:' . $mm . 'mm;font-size:1pt;line-height:1"></div>';
         $on = 'color:' . $s['on_accent'] . ';';
-        $lines = array_filter([$c['contact'], $c['address'], $c['vat_no'] !== '' ? 'ΑΦΜ: ' . $c['vat_no'] : '', $c['phone'], $c['email']], 'strlen');
-        if ($c['name'] !== '' || $lines) {
-            $box(16, 205, 92, 74, '<div style="' . $on . 'font-size:9pt">Προς</div>' . $gap(1) . '<div style="' . $on . 'font-size:19pt;font-weight:bold;line-height:1.2">' . self::e($c['name']) . '</div>' . $gap(3)
-                . '<div style="' . $on . 'font-size:10pt;line-height:1.6">' . implode('<br>', array_map(static fn($l) => nl2br(self::e($l)), $lines)) . '</div>');
+        $vat = $c['vat_no'] !== '' ? 'ΑΦΜ: ' . $c['vat_no'] : '';
+        $lines = array_filter([$c['contact'], ...(mb_strlen($c['address']) > 34 ? [$c['address'], $vat] : [self::joined([$c['address'], $vat])]), self::joined([$c['phone'], $c['email']])], 'strlen');
+        $to = $c['name'] !== '' || $lines;
+        if ($to) {
+            $box(16, 208, 94, 74, '<div style="' . $on . 'font-size:8.6pt">Προς</div>' . $gap(1) . '<div style="' . $on . 'font-size:16pt;font-weight:bold;line-height:1.25">' . self::e($c['name']) . '</div>' . $gap(2.5)
+                . '<div style="' . $on . 'font-size:9.4pt;line-height:1.7">' . implode('<br>', array_map(static fn($l) => self::e($l), $lines)) . '</div>');
         }
+        $cells = [];
+        foreach (array_filter(['Αρ. προσφοράς' => $o['number'], 'Κωδικός προσφοράς' => $o['code'], 'Ημερομηνία' => Offer::dmy($o['offer_date']), 'Ισχύει έως' => Offer::dmy($o['valid_until'])], 'strlen') as $k => $v) {
+            $cells[] = '<td style="' . $on . 'width:36mm;padding:0 2mm 7mm 0;vertical-align:top;font-size:12pt;font-weight:bold;line-height:1.5"><span style="font-size:8.6pt;font-weight:normal">' . $k . '</span><br>' . self::e($v) . '</td>';
+        }
+        // In pairs: number and code (or date), then the dates.
         $rows = '';
-        foreach (array_filter(['Αρ. προσφοράς' => $o['number'], 'Ημερομηνία' => Offer::dmy($o['offer_date']), 'Ισχύει έως' => Offer::dmy($o['valid_until'])], 'strlen') as $k => $v) {
-            $rows .= '<div style="' . $on . 'font-size:9pt">' . $k . '</div><div style="' . $on . 'font-size:14pt;font-weight:bold;line-height:1.25">' . self::e($v) . '</div>' . $gap(5);
+        foreach (array_chunk($cells, 2) as $two) {
+            $rows .= '<tr>' . implode('', $two) . (count($two) < 2 ? '<td style="width:36mm"></td>' : '') . '</tr>';
         }
-        $box($c['name'] !== '' || $lines ? 130 : 16, 205, 64, 74, $rows);
+        $box($to ? 120 : 16, 208, 74, 74, '<table style="width:74mm">' . $rows . '</table>');
     }
 
     /**
@@ -348,7 +357,16 @@ table{border-collapse:collapse;width:100%}
         foreach ($t['rates'] as $r) {
             $sum .= $row('ΦΠΑ ' . Offer::num($r['rate']) . '%', Offer::money($r['vat']));
         }
-        return $h . '<div class="box"><div class="t">Οικονομική σύνοψη</div><table>' . $sum . '</table><div class="g"><table>' . $row('Τελικό σύνολο', Offer::money($t['gross'])) . '</table></div></div>';
+        return $h . $this->box('sum') . '<div class="t">Οικονομική σύνοψη</div><table>' . $sum . '</table><div class="g"><table>' . $row('Τελικό σύνολο', Offer::money($t['gross'])) . '</table></div></div>';
+    }
+
+    /** Opens the frame of the totals or the banks, on a new page or at the chosen distance. */
+    private function box(string $which): string
+    {
+        $o = $this->o;
+        // Without a payment text the break goes before the heading of the banks, in build().
+        $break = $o[$which . '_brk'] && ($which !== 'banks' || $this->rich($o['payment']) !== '');
+        return ($break ? '<pagebreak />' : '') . '<div class="box" style="margin-top:' . ($o[$which . '_brk'] ? 0 : (float) $o[$which . '_gap']) . 'mm">';
     }
 
     private function banks(): string
@@ -358,7 +376,7 @@ table{border-collapse:collapse;width:100%}
         foreach (array_values($this->s['banks']) as $n => $b) {
             $rows .= '<tr' . ($n === $last ? ' class="last"' : '') . '><td><b>' . self::e($b['name']) . '</b></td><td style="white-space:nowrap">' . self::e(trim(chunk_split(preg_replace('/\s+/', '', $b['iban']), 4, ' '))) . '</td><td>' . self::e($b['beneficiary']) . '</td></tr>';
         }
-        return $rows === '' ? '' : '<div class="box"><div class="t">Τράπεζες / Λογαριασμοί</div><table><thead><tr><th>Τράπεζα</th><th>IBAN</th><th>Δικαιούχος</th></tr></thead><tbody>' . $rows . '</tbody></table></div>';
+        return $rows === '' ? '' : $this->box('banks') . '<div class="t">Τράπεζες / Λογαριασμοί</div><table><thead><tr><th>Τράπεζα</th><th>IBAN</th><th>Δικαιούχος</th></tr></thead><tbody>' . $rows . '</tbody></table></div>';
     }
 
     private function build(): string
@@ -399,8 +417,10 @@ table{border-collapse:collapse;width:100%}
         $section = static function (string $title, string $body) use (&$n): string {
             return $body === '' ? '' : '<h2><span>' . (++$n) . '.</span> ' . $title . '</h2>' . $body;
         };
+        $banks = $o['show_banks'] ? $this->banks() : '';
+        $payment = $this->rich($o['payment']);
         $html = $section('Εισαγωγή', $this->rich($o['intro'])) . ($first ? '<pagebreak />' : '') . $section('Προϊόντα και τιμές', $this->items($t))
-            . $section('Τρόπος πληρωμής', $this->rich($o['payment']) . ($o['show_banks'] ? $this->banks() : '')) . $section('Όροι προσφοράς', $this->rich($o['terms']));
+            . ($banks !== '' && $payment === '' && $o['banks_brk'] ? '<pagebreak />' : '') . $section('Τρόπος πληρωμής', $payment . $banks) . $section('Όροι προσφοράς', $this->rich($o['terms']));
         if ($sig = $this->image(Settings::logo_path('signature'), 'max-width:60mm;max-height:38mm')) {
             $html .= '<div style="text-align:right;margin-top:8mm;page-break-inside:avoid">' . $sig . '</div>';
         }
