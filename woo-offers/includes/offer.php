@@ -7,6 +7,8 @@ defined('ABSPATH') || exit;
 final class Offer
 {
     const STATUSES = ['draft' => 'Πρόχειρη', 'sent' => 'Απεσταλμένη', 'accepted' => 'Αποδεκτή', 'rejected' => 'Απορρίφθηκε'];
+    /** Distance between two products in the PDF, in mm, unless the line says otherwise. */
+    const GAP = 9;
     const FLAGS = ['cover', 'show_images', 'show_sku', 'show_desc', 'show_links', 'show_banks'];
 
     public static function clamp($v, float $min, float $max): float
@@ -78,6 +80,8 @@ final class Offer
                 'sku' => $text($i['sku'] ?? '', 100),
                 'desc' => self::clean_html($str($i['desc'] ?? '')),
                 'note' => mb_substr(sanitize_textarea_field($str($i['note'] ?? '')), 0, 2000),
+                'brk' => empty($i['brk']) ? 0 : 1,
+                'gap' => is_numeric($i['gap'] ?? '') ? round(self::clamp($i['gap'], 0, 200), 1) : self::GAP,
                 'img' => $img && wp_attachment_is_image($img) ? $img : 0,
                 'url' => esc_url_raw($str($i['url'] ?? ''), ['http', 'https']),
                 'unit' => $text($i['unit'] ?? '', 20),

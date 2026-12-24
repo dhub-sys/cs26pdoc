@@ -83,6 +83,7 @@
         + f('name', 'Προϊόν' + (it.sku ? ' · ' + esc(it.sku) : '')) + f('qty', 'Ποσότητα', n) + f('price', 'Τιμή ' + esc(WO.currency), 'type="number" step="0.01" inputmode="decimal"') + f('disc', 'Έκπτωση %', n + ' max="100"') + f('vat', 'ΦΠΑ %', n + ' max="100"')
         + '<div class="wo-line"><span>Σύνολο</span><strong></strong></div><button type="button" class="wo-iconbtn" data-del title="Αφαίρεση" aria-label="Αφαίρεση">' + svgBin + '</button></div>'
         + '<label class="wo-field wo-item-note"><span>Σημειώσεις προϊόντος</span><textarea data-f="note" rows="2" maxlength="2000" placeholder="Προαιρετικά: επιπλέον πληροφορία που δεν υπάρχει στο site. Εμφανίζεται στο PDF.">' + esc(it.note || '') + '</textarea></label>'
+        + '<div class="wo-item-place"><label class="wo-check"><input type="checkbox" data-f="brk"' + (+it.brk ? ' checked' : '') + '><span>Σε νέα σελίδα στο PDF</span></label><label class="wo-gap"><span>Απόσταση από το προηγούμενο (mm)</span><input type="number" min="0" max="200" step="1" data-f="gap" value="' + esc(it.gap == null ? 9 : it.gap) + '"' + (+it.brk ? ' disabled' : '') + '></label></div>'
         + '<details class="wo-item-more"><summary>Περιγραφή και λεπτομέρειες</summary><div class="wo-grid">' + f('sku', 'Κωδικός') + f('unit', 'Μονάδα (π.χ. τεμ., μ²)') + '</div><textarea data-f="desc">' + esc(it.desc) + '</textarea></details>';
       $('details', el).addEventListener('toggle', function () { var t = $('[data-f=desc]', el); if (!t.hidden) rich(t); }, { once: true });
       return el;
@@ -113,7 +114,7 @@
 
     function data() { var d = collect(offerForm); d.id = O.id; d.incl = mode ? 1 : 0; d.items = items; return d; }
 
-    list.addEventListener('input', function (e) { var el = e.target.closest('.wo-item'), k = e.target.dataset.f; if (el && k) { el._it[k] = e.target.value; calc(); } });
+    list.addEventListener('input', function (e) { var el = e.target.closest('.wo-item'), k = e.target.dataset.f; if (el && k) { el._it[k] = k === 'brk' ? +e.target.checked : e.target.value; if (k === 'brk') $('[data-f=gap]', el).disabled = e.target.checked; calc(); } });
     list.addEventListener('click', function (e) {
       if (!e.target.closest('[data-del]')) return;
       var el = e.target.closest('.wo-item'); items.splice(items.indexOf(el._it), 1); el.remove(); touch(); calc();

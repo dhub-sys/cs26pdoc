@@ -170,19 +170,44 @@ table{border-collapse:collapse;width:100%}
         return $h . '</table>';
     }
 
-    private function title(string $align): string
+    private function title(): string
     {
         $o = $this->o;
-        return '<div style="text-align:' . $align . ';font-size:22pt;font-weight:bold;line-height:1.25;color:#101828">' . ($this->plain($o['doc_title']) ?: 'Προσφορά')
+        return '<div style="font-size:22pt;font-weight:bold;line-height:1.25;color:#101828">' . ($this->plain($o['doc_title']) ?: 'Προσφορά')
             . ($o['title'] !== '' ? '<br><span style="font-size:15pt;font-weight:normal">' . self::e($o['title']) . '</span>' : '') . '</div>';
     }
 
-    private function cover(): string
+    /** First page: the title over a slanted block in the main colour that carries the customer and the offer details. */
+    private function cover(): void
     {
-        $logo = $this->image(Settings::logo_path('logo'), 'height:' . (float) $this->s['logo_mm'] . 'mm;max-width:90mm');
-        return '<div style="text-align:right;height:46mm">' . ($logo ?: '<b style="font-size:22pt;color:' . $this->s['accent'] . '">' . self::e($this->s['company']) . '</b>') . '</div>'
-            . '<div style="height:18mm"></div>' . $this->title('right') . '<div class="rule" style="margin:5mm 0 16mm">&nbsp;</div>' . $this->meta()
-            . '<div style="position:absolute;right:16mm;bottom:32mm;width:120mm;text-align:right;font-size:10pt;line-height:1.5">' . $this->company() . '</div>';
+        $o = $this->o; $c = $o['customer']; $s = $this->s; $pdf = $this->pdf;
+        $pdf->imageVars['cover'] = '<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="297mm" viewBox="0 0 210 297">'
+            . '<polygon points="0,181 210,143 210,147 0,185" fill="#1b2432"/><polygon points="0,189 210,151 210,297 0,297" fill="' . $s['accent'] . '"/></svg>';
+        $pdf->Image('var:cover', 0, 0, 210, 297, 'svg', '', true, false);
+        // Boxes that are too full shrink instead of running over.
+        $box = static function (float $x, float $y, float $w, float $h, string $html) use ($pdf): void {
+            if ($html !== '') {
+                $pdf->WriteFixedPosHTML($html, $x, $y, $w, $h, 'auto');
+            }
+        };
+        $logo = $this->image(Settings::logo_path('logo'), 'height:' . (float) $s['logo_mm'] . 'mm;max-width:85mm');
+        $box(16, 16, 88, 48, $logo ?: '<b style="font-size:20pt;color:#101828">' . self::e($s['company']) . '</b>');
+        $box(110, 16, 84, 48, '<div style="text-align:right;font-size:8.8pt;line-height:1.55;color:#475467">' . $this->company() . '</div>');
+        $box(16, 82, 178, 62, '<div style="font-size:34pt;font-weight:bold;line-height:1.12;color:#101828">' . ($this->plain($o['doc_title']) ?: 'Προσφορά') . '</div>'
+            . ($o['title'] !== '' ? '<div style="font-size:15pt;line-height:1.35;color:#475467;margin-top:4mm">' . self::e($o['title']) . '</div>' : ''));
+        // Margins are not kept in fixed boxes; empty blocks are.
+        $gap = static fn(float $mm): string => '<div style="height:' . $mm . 'mm;font-size:1pt;line-height:1"></div>';
+        $on = 'color:' . $s['on_accent'] . ';';
+        $lines = array_filter([$c['contact'], $c['address'], $c['vat_no'] !== '' ? 'ΑΦΜ: ' . $c['vat_no'] : '', $c['phone'], $c['email']], 'strlen');
+        if ($c['name'] !== '' || $lines) {
+            $box(16, 205, 92, 74, '<div style="' . $on . 'font-size:9pt">Προς</div>' . $gap(1) . '<div style="' . $on . 'font-size:19pt;font-weight:bold;line-height:1.2">' . self::e($c['name']) . '</div>' . $gap(3)
+                . '<div style="' . $on . 'font-size:10pt;line-height:1.6">' . implode('<br>', array_map(static fn($l) => nl2br(self::e($l)), $lines)) . '</div>');
+        }
+        $rows = '';
+        foreach (array_filter(['Αρ. προσφοράς' => $o['number'], 'Ημερομηνία' => Offer::dmy($o['offer_date']), 'Ισχύει έως' => Offer::dmy($o['valid_until'])], 'strlen') as $k => $v) {
+            $rows .= '<div style="' . $on . 'font-size:9pt">' . $k . '</div><div style="' . $on . 'font-size:14pt;font-weight:bold;line-height:1.25">' . self::e($v) . '</div>' . $gap(5);
+        }
+        $box($c['name'] !== '' || $lines ? 130 : 16, 205, 64, 74, $rows);
     }
 
     /**
@@ -271,8 +296,11 @@ table{border-collapse:collapse;width:100%}
         $img = (bool) array_filter($photos);
         $mode = $o['incl'] ? 'με ΦΠΑ' : 'προ ΦΠΑ';
         $mixed = count($t['rates']) > 1;
-        $h = '<table class="items" repeat_header="1"><thead><tr><th class="c" style="width:7mm">#</th>' . ($img ? '<th style="width:23mm"></th>' : '') . '<th>Προϊόν / περιγραφή</th><th class="r" style="width:14mm">Ποσ.</th><th class="r" style="width:21mm">Τιμή<br>' . $mode . '</th>'
+        $head = '<table class="items" repeat_header="1"><thead><tr><th class="c" style="width:7mm">#</th>' . ($img ? '<th style="width:23mm"></th>' : '') . '<th>Προϊόν / περιγραφή</th><th class="r" style="width:14mm">Ποσ.</th><th class="r" style="width:21mm">Τιμή<br>' . $mode . '</th>'
             . ($disc ? '<th class="r" style="width:15mm">Έκπτ.</th>' : '') . ($mixed ? '<th class="r" style="width:10mm">ΦΠΑ</th>' : '') . '<th class="r" style="width:23mm">Σύνολο<br>' . $mode . '</th></tr></thead><tbody>';
+        $h = $head;
+        $last = count($o['items']) - 1;
+        $cols = 5 + ($img ? 1 : 0) + ($disc ? 1 : 0) + ($mixed ? 1 : 0);
         foreach ($o['items'] as $k => $i) {
             $name = self::e($i['name'] !== '' ? $i['name'] : '—');
             if ($o['show_links'] && $i['url'] !== '') {
@@ -284,20 +312,30 @@ table{border-collapse:collapse;width:100%}
             if (trim($i['note'] ?? '') !== '') {
                 $under[] = '<table style="width:100%"><tr><td style="border:0;border-left:0.8mm solid ' . $this->s['accent'] . ';background-color:#f4f6fa;padding:2.8mm 4mm;font-size:8.8pt;line-height:1.5;color:#344054"><b>Σημείωση:</b> ' . nl2br(self::e($i['note'])) . '</td></tr></table>';
             }
+            // The distance to the next product: half above and half under the dividing line, up to 9 mm.
+            $space = static fn(int $n): float => $n < 1 || $n > $last || $o['items'][$n]['brk'] ?? 0 ? 2 * 4.5 : (float) ($o['items'][$n]['gap'] ?? Offer::GAP);
+            $top = 'padding-top:' . min(4.5, $space($k) / 2) . 'mm';
+            $end = 'padding-bottom:' . min(4.5, $space($k + 1) / 2) . 'mm';
+            if ($k && !empty($i['brk'])) {
+                $h .= '</tbody></table><pagebreak />' . $head;
+            }
+            // Larger distances are thin empty rows, so that what does not fit on the page is mostly left behind.
+            for ($more = $space($k) - 9; $more > 0; $more -= 4) {
+                $h .= '<tr><td colspan="' . $cols . '" style="border:0;padding:0;font-size:1pt;line-height:1;height:' . min(4, $more) . 'mm"></td></tr>';
+            }
             // The number spans the product and the first row under it, which keeps the two on one page.
-            $span = $under ? ' rowspan="2"' . (count($under) > 1 ? ' style="border-bottom:0"' : '') : '';
-            $open = $under ? ' style="border-bottom:0;padding-bottom:2mm"' : '';
+            $span = $under ? ' rowspan="2" style="' . $top . (count($under) > 1 ? ';border-bottom:0' : '') . '"' : ' style="' . $top . ';' . $end . '"';
+            $open = ' style="' . $top . ';' . ($under ? 'border-bottom:0;padding-bottom:2mm' : $end) . '"';
             $h .= '<tr><td class="c muted"' . $span . '>' . ($k + 1) . '</td>' . ($img ? '<td' . $open . '>' . $photos[$k] . '</td>' : '') . '<td' . $open . '><span style="font-weight:bold;font-size:9.6pt;color:#101828">' . $name . '</span>'
                 . ($o['show_sku'] && $i['sku'] !== '' ? '<div style="font-size:8.4pt;color:#667085;margin-top:1mm">Κωδ.: ' . self::e($i['sku']) . '</div>' : '')
                 . (trim($desc) !== '' ? '<div style="font-size:8.6pt;line-height:1.5;color:#475467;margin-top:1.5mm">' . $desc . '</div>' : '') . '</td>'
                 . '<td class="r"' . $open . '>' . Offer::num($i['qty']) . ($i['unit'] !== '' ? ' ' . self::e($i['unit']) : '') . '</td><td class="r"' . $open . '>' . Offer::money($i['price']) . '</td>'
                 . ($disc ? '<td class="r"' . $open . '>' . ($i['disc'] > 0 ? '-' . Offer::num($i['disc']) . '%' : '—') . '</td>' : '') . ($mixed ? '<td class="r"' . $open . '>' . Offer::num($i['vat']) . '%</td>' : '')
                 . '<td class="r"' . $open . '><b>' . Offer::money($t['lines'][$k]) . '</b></td></tr>';
-            $cols = 4 + ($img ? 1 : 0) + ($disc ? 1 : 0) + ($mixed ? 1 : 0);
             foreach ($under as $n => $table) {
-                $more = $n < count($under) - 1 ? ';border-bottom:0;padding-bottom:0' : '';
+                $more = $n < count($under) - 1 ? ';border-bottom:0;padding-bottom:0' : ';' . $end;
                 $style = ' style="padding-top:' . ($n >= count($specs) ? '3mm' : '0') . $more . '"';
-                $h .= '<tr>' . ($n ? '<td' . $style . '></td>' : '') . '<td colspan="' . $cols . '"' . $style . '>' . $table . '</td></tr>';
+                $h .= '<tr>' . ($n ? '<td' . $style . '></td>' : '') . '<td colspan="' . ($cols - 1) . '"' . $style . '>' . $table . '</td></tr>';
             }
         }
         $h .= '</tbody></table>';
@@ -337,25 +375,31 @@ table{border-collapse:collapse;width:100%}
             $pdf->showWatermarkImage = true;
         }
         $header = $this->header();
-        $pdf->SetHTMLFooter($this->footer());
+        // A break before the very first product takes its heading along, when something precedes it on the page.
+        $first = !empty($o['items'][0]['brk']) && (!$o['cover'] || trim($this->rich($o['intro'])) !== '');
         if ($o['cover']) {
-            $pdf->AddPageByArray(['margin-top' => 16, 'margin-bottom' => 24]);
-            $pdf->WriteHTML($this->cover());
+            $mark = $pdf->showWatermarkImage;
+            $pdf->showWatermarkImage = false;
+            $pdf->AddPageByArray(['margin-top' => 16, 'margin-bottom' => 10]);
+            $this->cover();
             $pdf->SetHTMLHeader($header);
             $pdf->AddPageByArray(['margin-top' => 28, 'margin-bottom' => 24]);
+            $pdf->showWatermarkImage = $mark;
+            $pdf->SetHTMLFooter($this->footer());
         } else {
+            $pdf->SetHTMLFooter($this->footer());
             // Without a cover the first page opens with the letterhead; the running header starts on page 2.
             $pdf->AddPageByArray(['margin-top' => 14, 'margin-bottom' => 24]);
             $pdf->SetHTMLHeader($header);
             $logo = $this->image(Settings::logo_path('logo'), 'height:' . (float) $this->s['logo_mm'] . 'mm;max-width:80mm');
-            $pdf->WriteHTML('<table class="party"><tr><td>' . $logo . '</td><td class="r" style="width:55%">' . $this->company() . '</td></tr></table><div class="rule" style="margin:4mm 0 6mm">&nbsp;</div>' . $this->title('left') . '<div style="height:3mm"></div>' . $this->meta());
+            $pdf->WriteHTML('<table class="party"><tr><td>' . $logo . '</td><td class="r" style="width:55%">' . $this->company() . '</td></tr></table><div class="rule" style="margin:4mm 0 6mm">&nbsp;</div>' . $this->title() . '<div style="height:3mm"></div>' . $this->meta());
             $pdf->tMargin = $pdf->orig_tMargin = 28;
         }
         $n = 0;
         $section = static function (string $title, string $body) use (&$n): string {
             return $body === '' ? '' : '<h2><span>' . (++$n) . '.</span> ' . $title . '</h2>' . $body;
         };
-        $html = $section('Εισαγωγή', $this->rich($o['intro'])) . $section('Προϊόντα και τιμές', $this->items($t))
+        $html = $section('Εισαγωγή', $this->rich($o['intro'])) . ($first ? '<pagebreak />' : '') . $section('Προϊόντα και τιμές', $this->items($t))
             . $section('Τρόπος πληρωμής', $this->rich($o['payment']) . ($o['show_banks'] ? $this->banks() : '')) . $section('Όροι προσφοράς', $this->rich($o['terms']));
         if ($sig = $this->image(Settings::logo_path('signature'), 'max-width:60mm;max-height:38mm')) {
             $html .= '<div style="text-align:right;margin-top:8mm;page-break-inside:avoid">' . $sig . '</div>';
