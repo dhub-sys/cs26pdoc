@@ -23,6 +23,9 @@
   var fail = function (e) { toast(e.message === 'Failed to fetch' ? 'Δεν υπάρχει σύνδεση με τον διακομιστή.' : e.message, true); };
   function busy(btn, promise) { if (btn) btn.disabled = true; return promise.finally(function () { if (btn) btn.disabled = false; }); }
 
+  // On phones the menu scrolls sideways: bring the current page into view.
+  window.addEventListener('load', function () { var a = $('.wo-side nav .is-active'); if (a) a.parentNode.scrollLeft = a.offsetLeft - a.parentNode.offsetLeft - 40; });
+
   // Unsaved changes
   var dirty = false;
   function touch() { if (dirty) return; dirty = true; var d = $('#wo-dirty'); if (d) { d.dataset.old = d.textContent; d.textContent = '● Υπάρχουν αλλαγές που δεν έχουν αποθηκευτεί'; d.classList.add('is-dirty'); } }
@@ -220,6 +223,51 @@
       busy(e.submitter, api('send', { id: O.id, to: f.elements.to.value, subject: f.elements.subject.value, body: f.elements.body.value })).then(function () { $('#wo-mail').close(); toast('Η προσφορά στάλθηκε.'); if (offerForm.elements.status.value === 'draft') offerForm.elements.status.value = 'sent'; }).catch(fail);
     });
     redraw();
+  })();
+
+  // ---- Plans and packages ----------------------------------------------------------------------
+  var planForm = $('#wo-plan'), packForm = $('#wo-package');
+  [planForm, packForm].forEach(function (f) { if (f) { f.addEventListener('input', touch); f.addEventListener('change', touch); } });
+  if (planForm) (function () {
+    var show = function () { $$('[data-modes]', planForm).forEach(function (el) { el.hidden = el.dataset.modes.split(' ').indexOf(planForm.elements.mode.value) < 0; }); };
+    planForm.elements.mode.addEventListener('change', show); show();
+    planForm.addEventListener('submit', function (e) { e.preventDefault(); var d = collect(planForm); d.id = +planForm.dataset.id; busy(e.submitter, api('plan_save', d)).then(function (r) { clean(); location.href = r.url; }).catch(fail); });
+    var del = $('#wo-plan-delete');
+    if (del) del.addEventListener('click', function () { if (confirm('Να διαγραφεί οριστικά το πλάνο;')) busy(del, api('plan_delete', { id: +planForm.dataset.id })).then(function (r) { clean(); location.href = r.url; }).catch(fail); });
+  })();
+  if (packForm) (function () {
+    var P = WO.pack, T = P.terms, entryBox = $('#wo-entry'), entry = entryBox && $('form', entryBox);
+    packForm.addEventListener('submit', function (e) { e.preventDefault(); var d = collect(packForm); d.id = P.id; busy(e.submitter, api('package_save', d)).then(function (r) { clean(); location.href = r.url; }).catch(fail); });
+    if (!P.id) return;
+    // The same rule as Packages::charge(); the server's result is the one that is kept.
+    function charge() {
+      var m = Math.floor(num(entry.elements.minutes.value)), out = $('#wo-charge');
+      if (T.mode === 'subscription') out.textContent = 'Περιλαμβάνεται στη συνδρομή.';
+      else if (T.mode === 'fixed') out.textContent = '';
+      else { var min = Math.max(1, T.min_minutes), step = Math.max(1, T.step_minutes), b = m <= min ? min : min + Math.ceil((m - min) / step) * step; out.textContent = m > 0 ? 'Χρέωση: ' + b + '′ · ' + money(round(b / 60 * T.hourly)) + ' προ ΦΠΑ' : ''; }
+    }
+    function open(d) {
+      var f = entry.elements; $('#wo-entry-title').textContent = d ? 'Επεξεργασία εργασίας' : 'Νέα εργασία';
+      f.id.value = d ? d.id : ''; f.work_date.value = d ? d.work_date : P.today; f.title.value = d ? d.title : ''; f.description.value = d ? d.description : '';
+      f.minutes.value = d ? d.actual : (T.mode === 'prepaid' || T.mode === 'ongoing' ? T.min_minutes : 0); if (f.price) f.price.value = d ? d.cost : T.rate || '';
+      charge(); entryBox.showModal(); f.title.focus();
+    }
+    entry.addEventListener('input', charge);
+    function refresh(r) { $('#wo-work').innerHTML = r.html; }
+    entry.addEventListener('submit', function (e) {
+      e.preventDefault(); var d = collect(entry), first = !$('[data-entry]'); d.package = P.id;
+      busy(e.submitter, api('entry_save', d)).then(function (r) { refresh(r); entryBox.close(); toast('Η εργασία αποθηκεύτηκε.'); if (first && !dirty) location.reload(); }).catch(fail);
+    });
+    var act = {
+      entry: function () { open(null); },
+      edit: function (b) { open(JSON.parse(b.closest('tr').dataset.entry)); },
+      remove: function (b) { if (confirm('Να διαγραφεί η εργασία;')) busy(b, api('entry_delete', { package: P.id, id: JSON.parse(b.closest('tr').dataset.entry).id })).then(refresh).catch(fail); },
+      pdf: function () { if (dirty) return toast('Αποθηκεύστε πρώτα τις αλλαγές.', true); location.href = link('a=package_pdf&dl=1&id=' + P.id); },
+      mail: function () { if (dirty) return toast('Αποθηκεύστε πρώτα τις αλλαγές.', true); var d = $('#wo-mail'), f = $('form', d).elements; f.to.value = P.mail.to; f.subject.value = P.mail.subject; f.body.value = P.mail.body; d.showModal(); },
+      delete: function (b) { if (confirm('Να διαγραφεί οριστικά το πακέτο με όλες τις εργασίες του;')) busy(b, api('package_delete', { id: P.id })).then(function (r) { clean(); location.href = r.url; }).catch(fail); }
+    };
+    document.addEventListener('click', function (e) { var b = e.target.closest('[data-pack]'); if (b) act[b.dataset.pack](b); });
+    $('#wo-mail form').addEventListener('submit', function (e) { e.preventDefault(); var f = e.target.elements; busy(e.submitter, api('package_send', { id: P.id, to: f.to.value, subject: f.subject.value, body: f.body.value })).then(function () { $('#wo-mail').close(); toast('Η αναφορά στάλθηκε.'); }).catch(fail); });
   })();
 
   // ---- Settings -------------------------------------------------------------------------------

@@ -8,6 +8,10 @@ final class Install
     public static function offers(): string { global $wpdb; return $wpdb->prefix . 'woo_offers'; }
     public static function auth(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_auth'; }
 
+    public static function plans(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_plans'; }
+    public static function packages(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_packages'; }
+    public static function entries(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_entries'; }
+
     public static function maybe(): void
     {
         if (get_option('woo_offers_db') !== DB_VERSION) {
@@ -41,6 +45,48 @@ final class Install
   UNIQUE KEY number (number),
   KEY offer_date (offer_date),
   KEY status (status)
+) $c;");
+        dbDelta('CREATE TABLE ' . self::plans() . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  name varchar(191) NOT NULL,
+  active tinyint(1) NOT NULL DEFAULT 1,
+  data longtext NOT NULL,
+  created_at datetime NOT NULL,
+  PRIMARY KEY  (id)
+) $c;");
+        dbDelta('CREATE TABLE ' . self::packages() . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  number varchar(60) NOT NULL,
+  plan_id bigint(20) unsigned NOT NULL,
+  customer varchar(191) NOT NULL DEFAULT '',
+  title varchar(191) NOT NULL DEFAULT '',
+  status varchar(12) NOT NULL DEFAULT 'active',
+  start_date date NOT NULL,
+  mode varchar(12) NOT NULL,
+  cost decimal(14,2) NOT NULL DEFAULT 0,
+  minutes int(10) unsigned NOT NULL DEFAULT 0,
+  data longtext NOT NULL,
+  created_by bigint(20) unsigned NOT NULL DEFAULT 0,
+  created_at datetime NOT NULL,
+  updated_at datetime NOT NULL,
+  sent_at datetime NULL,
+  PRIMARY KEY  (id),
+  UNIQUE KEY number (number),
+  KEY plan_id (plan_id),
+  KEY start_date (start_date)
+) $c;");
+        dbDelta('CREATE TABLE ' . self::entries() . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  package_id bigint(20) unsigned NOT NULL,
+  work_date date NOT NULL,
+  title varchar(191) NOT NULL,
+  description text NOT NULL,
+  actual int(10) unsigned NOT NULL DEFAULT 0,
+  billable int(10) unsigned NOT NULL DEFAULT 0,
+  cost decimal(14,2) NOT NULL DEFAULT 0,
+  created_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY package_id (package_id)
 ) $c;");
         // One small table for OTP steps, sessions and failed-attempt counters.
         dbDelta('CREATE TABLE ' . self::auth() . " (

@@ -6,12 +6,13 @@ defined('ABSPATH') || exit;
 use WooOffersLib\Mpdf\Mpdf;
 
 /** Builds the A4 document of an offer. */
-final class Pdf
+class Pdf
 {
-    private Mpdf $pdf;
-    private array $o;
-    private array $s;
+    protected Mpdf $pdf;
+    protected array $o;
+    protected array $s;
     private int $images = 0;
+    private int $sections = 0;
 
     /** Private working folder of mPDF (font metrics, temporary images; never finished offers). */
     private static function tmp(): string
@@ -27,12 +28,14 @@ final class Pdf
 
     public static function filename(array $o): string
     {
-        return trim(preg_replace('#[\\\\/:*?"<>|\x00-\x1f]+#u', '-', 'Προσφορά ' . $o['number'] . ' - ' . $o['customer']['name']), ' -.') . '.pdf';
+        return self::safe('Προσφορά ' . $o['number'] . ' - ' . $o['customer']['name']);
     }
 
-    public static function render(array $o): string { return (new self($o))->build(); }
+    protected static function safe(string $name): string { return trim(preg_replace('#[\\\\/:*?"<>|\x00-\x1f]+#u', '-', $name), ' -.') . '.pdf'; }
 
-    private function __construct(array $o)
+    public static function render(array $o): string { return (new static($o))->build(); }
+
+    final private function __construct(array $o)
     {
         require_once WOO_OFFERS_DIR . 'lib/autoload.php';
         wp_raise_memory_limit('admin');
@@ -46,20 +49,34 @@ final class Pdf
             'margin_left' => 16, 'margin_right' => 16, 'margin_top' => 28, 'margin_bottom' => 24, 'margin_header' => 9, 'margin_footer' => 9,
         ]);
         $this->pdf->shrink_tables_to_fit = 1;
-        $this->pdf->SetTitle('Προσφορά ' . $o['number']);
+        $this->pdf->SetTitle($this->label());
         $this->pdf->SetAuthor((string) $this->s['company']);
         $this->pdf->SetCreator('Woo Offers');
     }
 
-    private static function e($v): string { return esc_html((string) $v); }
+    /** What the running header calls the document. */
+    protected function label(): string { return 'Προσφορά ' . $this->o['number'] . ($this->o['title'] !== '' ? ' · ' . $this->o['title'] : ''); }
+
+    /** Title (safe HTML) and subtitle (text). */
+    protected function heading(): array { return [$this->plain($this->o['doc_title']) ?: 'Προσφορά', $this->o['title']]; }
+
+    protected function facts(): array
+    {
+        $o = $this->o;
+        return ['Αρ. προσφοράς' => $o['number'], 'Κωδικός προσφοράς' => $o['code'], 'Ημερομηνία' => Offer::dmy($o['offer_date']), 'Ισχύει έως' => Offer::dmy($o['valid_until'])];
+    }
+
+    protected function vars(): array { return Offer::vars($this->o); }
+
+    protected static function e($v): string { return esc_html((string) $v); }
 
     /** Text written by the user: placeholders replaced after cleaning, with escaped values. */
     private function rich(string $html): string
     {
-        return strtr(Offer::clean_html($html), array_map([self::class, 'e'], Offer::vars($this->o)));
+        return strtr(Offer::clean_html($html), array_map([self::class, 'e'], $this->vars()));
     }
 
-    private function plain(string $text): string { return self::e(strtr($text, Offer::vars($this->o))); }
+    protected function plain(string $text): string { return self::e(strtr($text, $this->vars())); }
 
     /** Puts an image file into the document without exposing paths to the HTML parser. */
     private function image(string $path, string $style): string
@@ -138,8 +155,7 @@ table{border-collapse:collapse;width:100%}
     {
         $logo = $this->image(Settings::logo_path('logo'), 'height:10mm;max-width:60mm');
         $left = $logo ?: '<b style="font-size:11pt;color:' . $this->s['accent'] . '">' . self::e($this->s['company']) . '</b>';
-        $right = 'Προσφορά ' . self::e($this->o['number']) . ($this->o['title'] !== '' ? ' · ' . self::e($this->o['title']) : '');
-        return '<table style="border-bottom:.25mm solid #b9c2cf"><tr><td style="padding-bottom:2mm;vertical-align:bottom">' . $left . '</td><td class="r muted" style="padding-bottom:2mm;vertical-align:bottom;font-size:8.4pt">' . $right . '</td></tr></table>';
+        return '<table style="border-bottom:.25mm solid #b9c2cf"><tr><td style="padding-bottom:2mm;vertical-align:bottom">' . $left . '</td><td class="r muted" style="padding-bottom:2mm;vertical-align:bottom;font-size:8.4pt">' . self::e($this->label()) . '</td></tr></table>';
     }
 
     private function footer(): string
@@ -161,10 +177,12 @@ table{border-collapse:collapse;width:100%}
 
     private function meta(): string
     {
-        $o = $this->o; $c = $o['customer'];
-        $rows = ['Αρ. προσφοράς' => $o['number'], 'Κωδικός προσφοράς' => $o['code'], 'Ημερομηνία' => Offer::dmy($o['offer_date']), 'Ισχύει έως' => Offer::dmy($o['valid_until']),
-            'Πελάτης' => $c['name'], 'ΑΦΜ' => $c['vat_no'], 'Υπεύθυνος επικοινωνίας' => $c['contact'], 'Διεύθυνση' => $c['address'],
-            'Τηλέφωνο' => $c['phone'], 'Email' => $c['email']];
+        $c = $this->o['customer'];
+        return $this->facts_table($this->facts() + ['Πελάτης' => $c['name'], 'ΑΦΜ' => $c['vat_no'], 'Υπεύθυνος επικοινωνίας' => $c['contact'], 'Διεύθυνση' => $c['address'], 'Τηλέφωνο' => $c['phone'], 'Email' => $c['email']]);
+    }
+
+    protected function facts_table(array $rows): string
+    {
         $h = '<table class="meta">';
         foreach (array_filter($rows, 'strlen') as $k => $v) {
             $h .= '<tr><td style="width:38%">' . $k . '</td><td class="v">' . self::e($v) . '</td></tr>';
@@ -174,15 +192,15 @@ table{border-collapse:collapse;width:100%}
 
     private function title(): string
     {
-        $o = $this->o;
-        return '<div style="font-size:22pt;font-weight:bold;line-height:1.25;color:#101828">' . ($this->plain($o['doc_title']) ?: 'Προσφορά')
-            . ($o['title'] !== '' ? '<br><span style="font-size:15pt;font-weight:normal">' . self::e($o['title']) . '</span>' : '') . '</div>';
+        [$title, $sub] = $this->heading();
+        return '<div style="font-size:22pt;font-weight:bold;line-height:1.25;color:#101828">' . $title . ($sub !== '' ? '<br><span style="font-size:15pt;font-weight:normal">' . self::e($sub) . '</span>' : '') . '</div>';
     }
 
-    /** First page: the title over a slanted block in the main colour that carries the customer and the offer details. */
+    /** First page: the title over a slanted block in the main colour that carries the customer and the document details. */
     private function cover(): void
     {
-        $o = $this->o; $c = $o['customer']; $s = $this->s; $pdf = $this->pdf;
+        $c = $this->o['customer']; $s = $this->s; $pdf = $this->pdf;
+        [$title, $sub] = $this->heading();
         $pdf->imageVars['cover'] = '<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="297mm" viewBox="0 0 210 297">'
             . '<polygon points="0,181 210,143 210,147 0,185" fill="#1b2432"/><polygon points="0,189 210,151 210,297 0,297" fill="' . $s['accent'] . '"/></svg>';
         $pdf->Image('var:cover', 0, 0, 210, 297, 'svg', '', true, false);
@@ -195,8 +213,8 @@ table{border-collapse:collapse;width:100%}
         $logo = $this->image(Settings::logo_path('logo'), 'height:' . (float) $s['logo_mm'] . 'mm;max-width:66mm');
         $box(16, 16, 68, 48, $logo ?: '<b style="font-size:20pt;color:#101828">' . self::e($s['company']) . '</b>');
         $box(88, 16, 106, 48, '<div style="text-align:right;font-size:8.4pt;line-height:1.7;color:#475467">' . $this->company() . '</div>');
-        $box(16, 96, 150, 48, '<div style="width:16mm;height:1.4mm;background:' . $s['accent'] . ';font-size:1pt;line-height:1"></div><div style="height:5mm;font-size:1pt;line-height:1"></div><div style="font-size:21pt;font-weight:bold;line-height:1.2;color:#101828">' . ($this->plain($o['doc_title']) ?: 'Προσφορά') . '</div>'
-            . ($o['title'] !== '' ? '<div style="height:2mm;font-size:1pt;line-height:1"></div><div style="font-size:12.5pt;line-height:1.4;color:#475467">' . self::e($o['title']) . '</div>' : ''));
+        $box(16, 96, 150, 48, '<div style="width:16mm;height:1.4mm;background:' . $s['accent'] . ';font-size:1pt;line-height:1"></div><div style="height:5mm;font-size:1pt;line-height:1"></div><div style="font-size:21pt;font-weight:bold;line-height:1.2;color:#101828">' . $title . '</div>'
+            . ($sub !== '' ? '<div style="height:2mm;font-size:1pt;line-height:1"></div><div style="font-size:12.5pt;line-height:1.4;color:#475467">' . self::e($sub) . '</div>' : ''));
         // Margins are not kept in fixed boxes; empty blocks are.
         $gap = static fn(float $mm): string => '<div style="height:' . $mm . 'mm;font-size:1pt;line-height:1"></div>';
         $on = 'color:' . $s['on_accent'] . ';';
@@ -208,7 +226,7 @@ table{border-collapse:collapse;width:100%}
                 . '<div style="' . $on . 'font-size:9.4pt;line-height:1.7">' . implode('<br>', array_map(static fn($l) => self::e($l), $lines)) . '</div>');
         }
         $cells = [];
-        foreach (array_filter(['Αρ. προσφοράς' => $o['number'], 'Κωδικός προσφοράς' => $o['code'], 'Ημερομηνία' => Offer::dmy($o['offer_date']), 'Ισχύει έως' => Offer::dmy($o['valid_until'])], 'strlen') as $k => $v) {
+        foreach (array_filter($this->facts(), 'strlen') as $k => $v) {
             $cells[] = '<td style="' . $on . 'width:36mm;padding:0 2mm 7mm 0;vertical-align:top;font-size:12pt;font-weight:bold;line-height:1.5"><span style="font-size:8.6pt;font-weight:normal">' . $k . '</span><br>' . self::e($v) . '</td>';
         }
         // In pairs: number and code (or date), then the dates.
@@ -348,16 +366,18 @@ table{border-collapse:collapse;width:100%}
             }
         }
         $h .= '</tbody></table>';
-        $row = static fn(string $l, string $v, string $c = ''): string => '<tr' . ($c ? ' class="' . $c . '"' : '') . '><td>' . $l . '</td><td class="r">' . $v . '</td></tr>';
-        $sum = '';
-        if ($t['discount'] > 0) {
-            $sum .= $row('Αρχική αξία (' . $mode . ')', Offer::money($t['before'])) . $row('Έκπτωση', '-' . Offer::money($t['discount']));
-        }
-        $sum .= $row('Καθαρή αξία', Offer::money($t['net']));
+        $sum = $t['discount'] > 0 ? ['Αρχική αξία (' . $mode . ')' => Offer::money($t['before']), 'Έκπτωση' => '-' . Offer::money($t['discount'])] : [];
+        $sum['Καθαρή αξία'] = Offer::money($t['net']);
         foreach ($t['rates'] as $r) {
-            $sum .= $row('ΦΠΑ ' . Offer::num($r['rate']) . '%', Offer::money($r['vat']));
+            $sum['ΦΠΑ ' . Offer::num($r['rate']) . '%'] = Offer::money($r['vat']);
         }
-        return $h . $this->box('sum') . '<div class="t">Οικονομική σύνοψη</div><table>' . $sum . '</table><div class="g"><table>' . $row('Τελικό σύνολο', Offer::money($t['gross'])) . '</table></div></div>';
+        return $h . $this->totals($sum, $t['gross']);
+    }
+
+    protected function totals(array $rows, float $gross): string
+    {
+        $row = static fn(string $l, string $v): string => '<tr><td>' . $l . '</td><td class="r">' . $v . '</td></tr>';
+        return $this->box('sum') . '<div class="t">Οικονομική σύνοψη</div><table>' . implode('', array_map($row, array_keys($rows), $rows)) . '</table><div class="g"><table>' . $row('Τελικό σύνολο', Offer::money($gross)) . '</table></div></div>';
     }
 
     /** Opens the frame of the totals or the banks, on a new page or at the chosen distance. */
@@ -369,7 +389,7 @@ table{border-collapse:collapse;width:100%}
         return ($break ? '<pagebreak />' : '') . '<div class="box" style="margin-top:' . ($o[$which . '_brk'] ? 0 : (float) $o[$which . '_gap']) . 'mm">';
     }
 
-    private function banks(): string
+    protected function banks(): string
     {
         $rows = '';
         $last = count($this->s['banks']) - 1;
@@ -382,7 +402,6 @@ table{border-collapse:collapse;width:100%}
     private function build(): string
     {
         $o = $this->o; $pdf = $this->pdf;
-        $t = Offer::totals($o);
         $pdf->WriteHTML($this->css(), \WooOffersLib\Mpdf\HTMLParserMode::HEADER_CSS);
         if ($mark = Settings::logo_path('watermark')) {
             // Fitted in a 120 x 120 mm box in the middle of the page.
@@ -393,8 +412,6 @@ table{border-collapse:collapse;width:100%}
             $pdf->showWatermarkImage = true;
         }
         $header = $this->header();
-        // A break before the very first product takes its heading along, when something precedes it on the page.
-        $first = !empty($o['items'][0]['brk']) && (!$o['cover'] || trim($this->rich($o['intro'])) !== '');
         if ($o['cover']) {
             $mark = $pdf->showWatermarkImage;
             $pdf->showWatermarkImage = false;
@@ -413,18 +430,27 @@ table{border-collapse:collapse;width:100%}
             $pdf->WriteHTML('<table class="party"><tr><td>' . $logo . '</td><td class="r" style="width:55%">' . $this->company() . '</td></tr></table><div class="rule" style="margin:4mm 0 6mm">&nbsp;</div>' . $this->title() . '<div style="height:3mm"></div>' . $this->meta());
             $pdf->tMargin = $pdf->orig_tMargin = 28;
         }
-        $n = 0;
-        $section = static function (string $title, string $body) use (&$n): string {
-            return $body === '' ? '' : '<h2><span>' . (++$n) . '.</span> ' . $title . '</h2>' . $body;
-        };
+        $pdf->WriteHTML($this->body() ?: '<p></p>');
+        return $pdf->Output('', 'S');
+    }
+
+    protected function section(string $title, string $body): string
+    {
+        return $body === '' ? '' : '<h2><span>' . (++$this->sections) . '.</span> ' . $title . '</h2>' . $body;
+    }
+
+    protected function body(): string
+    {
+        $o = $this->o;
+        // A break before the very first product takes its heading along, when something precedes it on the page.
+        $first = !empty($o['items'][0]['brk']) && (!$o['cover'] || trim($this->rich($o['intro'])) !== '');
         $banks = $o['show_banks'] ? $this->banks() : '';
         $payment = $this->rich($o['payment']);
-        $html = $section('Εισαγωγή', $this->rich($o['intro'])) . ($first ? '<pagebreak />' : '') . $section('Προϊόντα και τιμές', $this->items($t))
-            . ($banks !== '' && $payment === '' && $o['banks_brk'] ? '<pagebreak />' : '') . $section('Τρόπος πληρωμής', $payment . $banks) . $section('Όροι προσφοράς', $this->rich($o['terms']));
+        $html = $this->section('Εισαγωγή', $this->rich($o['intro'])) . ($first ? '<pagebreak />' : '') . $this->section('Προϊόντα και τιμές', $this->items(Offer::totals($o)))
+            . ($banks !== '' && $payment === '' && $o['banks_brk'] ? '<pagebreak />' : '') . $this->section('Τρόπος πληρωμής', $payment . $banks) . $this->section('Όροι προσφοράς', $this->rich($o['terms']));
         if ($sig = $this->image(Settings::logo_path('signature'), 'max-width:60mm;max-height:38mm')) {
             $html .= '<div style="text-align:right;margin-top:8mm;page-break-inside:avoid">' . $sig . '</div>';
         }
-        $pdf->WriteHTML($html ?: '<p></p>');
-        return $pdf->Output('', 'S');
+        return $html;
     }
 }

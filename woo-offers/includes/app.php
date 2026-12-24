@@ -84,6 +84,10 @@ final class App
             $o = Offer::find((int) self::param('id'));
             $o ? self::pdf($o, self::param('dl') === '1') : wp_die('Η προσφορά δεν βρέθηκε.', '', 404);
         }
+        if ($action === 'package_pdf') {
+            $p = Packages::find((int) self::param('id'));
+            $p ? self::output(PackagePdf::report($p), PackagePdf::filename($p), self::param('dl') === '1') : wp_die('Το πακέτο δεν βρέθηκε.', '', 404);
+        }
         self::page($user);
     }
 
@@ -136,16 +140,17 @@ final class App
         exit;
     }
 
-    private static function pdf(array $o, bool $download = false): void
+    private static function pdf(array $o, bool $download = false): void { self::output(Pdf::render($o), Pdf::filename($o), $download); }
+
+    private static function output(string $bin, string $name, bool $download): void
     {
-        $bin = Pdf::render($o);
         while (ob_get_level()) {
             ob_end_clean();
         }
         status_header(200);
         header('Content-Type: application/pdf');
         header('Content-Length: ' . strlen($bin));
-        header('Content-Disposition: ' . ($download ? 'attachment' : 'inline') . '; filename="offer.pdf"; filename*=UTF-8\'\'' . rawurlencode(Pdf::filename($o)));
+        header('Content-Disposition: ' . ($download ? 'attachment' : 'inline') . '; filename="document.pdf"; filename*=UTF-8\'\'' . rawurlencode($name));
         echo $bin;
         exit;
     }
@@ -183,6 +188,28 @@ final class App
                     self::json(['url' => self::url()]);
                 case 'send':
                     self::send($in);
+                case 'plan_save':
+                    self::json(['url' => self::url(['v' => 'plan', 'id' => Plans::save(Plans::sanitize($in))])]);
+                case 'plan_delete':
+                    Plans::delete(absint($in['id'] ?? 0));
+                    self::json(['url' => self::url(['v' => 'plans'])]);
+                case 'package_save':
+                    self::json(['url' => self::url(['v' => 'package', 'id' => Packages::save(Packages::sanitize($in))])]);
+                case 'package_delete':
+                    Packages::delete(absint($in['id'] ?? 0));
+                    self::json(['url' => self::url(['v' => 'packages'])]);
+                case 'package_send':
+                    $p = Packages::find(absint($in['id'] ?? 0));
+                    if (!$p) {
+                        throw new \RuntimeException('Το πακέτο δεν βρέθηκε.');
+                    }
+                    self::mail_pdf($in, 'Πακέτο ' . $p['number'], 'Paketo-' . (trim(preg_replace('/[^A-Za-z0-9._-]+/', '-', $p['number']), '-') ?: $p['id']), static fn() => PackagePdf::report($p));
+                    Packages::mark_sent($p['id']);
+                    self::json(['ok' => true]);
+                case 'entry_save':
+                    self::work(Packages::save_entry($in));
+                case 'entry_delete':
+                    self::work(Packages::delete_entry(absint($in['package'] ?? 0), absint($in['id'] ?? 0)));
                 case 'settings':
                 case 'upload':
                 case 'remove_logo':
@@ -211,25 +238,36 @@ final class App
     private static function send(array $in): void
     {
         $o = Offer::find(absint($in['id'] ?? 0));
+        if (!$o) {
+            throw new \RuntimeException('Η προσφορά δεν βρέθηκε.');
+        }
+        self::mail_pdf($in, 'Προσφορά ' . $o['number'], 'Prosfora-' . (preg_replace('/[^A-Za-z0-9._-]+/', '-', $o['number']) ?: $o['id']), static fn() => Pdf::render($o));
+        Offer::mark_sent($o['id']);
+        self::json(['ok' => true]);
+    }
+
+    /** Sends a message with the document that $make returns as its attachment. */
+    private static function mail_pdf(array $in, string $subject, string $name, callable $make): void
+    {
         $to = array_filter(array_map('sanitize_email', array_slice(explode(',', (string) ($in['to'] ?? '')), 0, 5)));
-        if (!$o || !$to) {
-            throw new \RuntimeException($o ? 'Συμπληρώστε έγκυρο email παραλήπτη.' : 'Η προσφορά δεν βρέθηκε.');
+        if (!$to) {
+            throw new \RuntimeException('Συμπληρώστε έγκυρο email παραλήπτη.');
         }
         // An own random folder keeps a readable attachment name with every mailer plugin.
         $dir = trailingslashit(get_temp_dir()) . 'wo-' . bin2hex(random_bytes(12));
         if (!mkdir($dir, 0700)) {
             throw new \RuntimeException('Δεν ήταν δυνατή η δημιουργία του συνημμένου.');
         }
-        $file = $dir . '/Prosfora-' . (preg_replace('/[^A-Za-z0-9._-]+/', '-', $o['number']) ?: $o['id']) . '.pdf';
+        $file = $dir . '/' . $name . '.pdf';
         try {
-            file_put_contents($file, Pdf::render($o));
+            file_put_contents($file, $make());
             $s = Settings::all();
             $headers = ['Content-Type: text/html; charset=UTF-8'];
             if (is_email($s['email'])) {
                 $headers[] = 'Reply-To: ' . $s['email'];
             }
             $body = '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#172033">' . nl2br(esc_html(sanitize_textarea_field((string) ($in['body'] ?? '')))) . '</div>';
-            $ok = wp_mail($to, sanitize_text_field((string) ($in['subject'] ?? '')) ?: 'Προσφορά ' . $o['number'], $body, $headers, [$file]);
+            $ok = wp_mail($to, sanitize_text_field((string) ($in['subject'] ?? '')) ?: $subject, $body, $headers, [$file]);
         } finally {
             @unlink($file);
             @rmdir($dir);
@@ -237,8 +275,16 @@ final class App
         if (!$ok) {
             throw new \RuntimeException('Το email δεν στάλθηκε. Ελέγξτε τις ρυθμίσεις email του site.');
         }
-        Offer::mark_sent($o['id']);
-        self::json(['ok' => true]);
+    }
+
+    /** The figures and the work list of a package, after a change. */
+    private static function work(array $p): void
+    {
+        $entries = Packages::entries($p['id']);
+        ob_start();
+        require WOO_OFFERS_DIR . 'templates/_work.php';
+        $html = (string) ob_get_clean();
+        self::json(['html' => $html, 'count' => count($entries)]);
     }
 
     private static function page(\WP_User $user): void
@@ -252,6 +298,29 @@ final class App
                 self::go();
             }
             $data['nav'] = $id ? 'offers' : 'offer';
+        } elseif ($v === 'package') {
+            $id = (int) self::param('id');
+            $p = $id ? Packages::find($id) : array_merge(Packages::blank(), ['plan_id' => (int) self::param('plan')]);
+            if (!$p) {
+                self::go(['v' => 'packages']);
+            }
+            $data['package'] = $p;
+            $data['entries'] = $id ? Packages::entries($id) : [];
+            // Plans that are switched off stay visible only where they are in use.
+            $data['plans'] = array_filter(Plans::all(), static fn($x) => $x['active'] || $x['id'] === $p['plan_id']);
+            $data['nav'] = 'packages';
+        } elseif ($v === 'plan') {
+            $id = (int) self::param('id');
+            $data['plan'] = $id ? Plans::find($id) : Plans::blank();
+            if (!$data['plan']) {
+                self::go(['v' => 'plans']);
+            }
+            $data['nav'] = 'plans';
+        } elseif ($v === 'plans') {
+            $data['plans'] = Plans::all();
+        } elseif ($v === 'packages') {
+            $data['filter'] = ['q' => self::param('q'), 'status' => self::param('status'), 'year' => (int) self::param('year'), 'page' => (int) self::param('p')];
+            $data['list'] = Packages::query($data['filter']);
         } elseif ($v === 'settings' && self::can_configure()) {
             $data['settings'] = Settings::all();
         } else {
