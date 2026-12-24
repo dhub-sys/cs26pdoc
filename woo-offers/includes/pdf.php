@@ -180,6 +180,43 @@ table{border-collapse:collapse;width:100%}
             . '<div style="position:absolute;right:16mm;bottom:32mm;width:120mm;text-align:right;font-size:10pt;line-height:1.5">' . $this->company() . '</div>';
     }
 
+    /**
+     * Takes the product attributes ("Label: value" lists) out of a description and returns them as a
+     * two-column specification table with dividers. Other lists stay in the text.
+     * @return array{0:string,1:string} remaining text, table
+     */
+    private static function specs(string $html): array
+    {
+        $specs = [];
+        $rest = (string) preg_replace_callback('#<ul>(.*?)</ul>#s', static function (array $m) use (&$specs): string {
+            preg_match_all('#<li>(.*?)</li>#s', $m[1], $li);
+            $found = [];
+            foreach ($li[1] as $item) {
+                if (!preg_match('#^\s*<(strong|b)>\s*([^<]*?)\s*:\s*</\1>\s*(.+)$#su', $item, $x)) {
+                    return $m[0];
+                }
+                $found[] = [$x[2], $x[3]];
+            }
+            array_push($specs, ...$found);
+            return '';
+        }, $html);
+        if (!$specs) {
+            return [$html, ''];
+        }
+        $line = 'border:0;border-bottom:0.15mm solid #d5dce6;padding:1mm 0;font-size:8.1pt;vertical-align:top;';
+        $pair = static fn(?array $s): string => $s
+            ? '<td style="' . $line . 'width:18%;color:#667085">' . $s[0] . '</td><td style="' . $line . 'width:29%;text-align:right;font-weight:bold;color:#1b2432">' . $s[1] . '</td>'
+            : '<td style="border:0;padding:0;font-size:2pt;width:18%">&nbsp;</td><td style="border:0;padding:0;font-size:2pt;width:29%">&nbsp;</td>';
+        if (count($specs) === 1) {
+            return [$rest, '<table style="width:47%"><tr>' . str_replace(['width:18%', 'width:29%'], ['width:38%', 'width:62%'], $pair($specs[0])) . '</tr></table>'];
+        }
+        $rows = '';
+        foreach (array_chunk($specs, 2) as $two) {
+            $rows .= '<tr>' . $pair($two[0]) . '<td style="border:0;padding:0;font-size:2pt;width:6%">&nbsp;</td>' . $pair($two[1] ?? null) . '</tr>';
+        }
+        return [$rest, '<table style="width:100%">' . $rows . '</table>'];
+    }
+
     private function items(array $t): string
     {
         $o = $this->o;
@@ -203,12 +240,17 @@ table{border-collapse:collapse;width:100%}
             if ($o['show_links'] && $i['url'] !== '') {
                 $name = '<a href="' . esc_url($i['url']) . '" style="color:#101828">' . $name . '</a>';
             }
-            $h .= '<tr><td class="c muted">' . ($k + 1) . '</td>' . ($img ? '<td>' . $photos[$k] . '</td>' : '') . '<td><span style="font-weight:bold;font-size:9.6pt;color:#101828">' . $name . '</span>'
+            [$desc, $specs] = $o['show_desc'] ? self::specs($this->rich($i['desc'])) : ['', ''];
+            // The attributes get a second row under the product; number and photo span both, which keeps them on one page.
+            $span = $specs !== '' ? ' rowspan="2"' : '';
+            $open = $specs !== '' ? ' style="border-bottom:0"' : '';
+            $h .= '<tr><td class="c muted"' . $span . '>' . ($k + 1) . '</td>' . ($img ? '<td' . $span . '>' . $photos[$k] . '</td>' : '') . '<td' . $open . '><span style="font-weight:bold;font-size:9.6pt;color:#101828">' . $name . '</span>'
                 . ($o['show_sku'] && $i['sku'] !== '' ? '<br><span style="font-size:8.1pt;color:#667085">Κωδ.: ' . self::e($i['sku']) . '</span>' : '')
-                . ($o['show_desc'] && $i['desc'] !== '' ? '<div style="font-size:8.1pt;color:#475467">' . $this->rich($i['desc']) . '</div>' : '') . '</td>'
-                . '<td class="r">' . Offer::num($i['qty']) . ($i['unit'] !== '' ? ' ' . self::e($i['unit']) : '') . '</td><td class="r">' . Offer::money($i['price']) . '</td>'
-                . ($disc ? '<td class="r">' . ($i['disc'] > 0 ? '-' . Offer::num($i['disc']) . '%' : '—') . '</td>' : '') . ($mixed ? '<td class="r">' . Offer::num($i['vat']) . '%</td>' : '')
-                . '<td class="r"><b>' . Offer::money($t['lines'][$k]) . '</b></td></tr>';
+                . (trim($desc) !== '' ? '<div style="font-size:8.1pt;color:#475467">' . $desc . '</div>' : '') . '</td>'
+                . '<td class="r"' . $open . '>' . Offer::num($i['qty']) . ($i['unit'] !== '' ? ' ' . self::e($i['unit']) : '') . '</td><td class="r"' . $open . '>' . Offer::money($i['price']) . '</td>'
+                . ($disc ? '<td class="r"' . $open . '>' . ($i['disc'] > 0 ? '-' . Offer::num($i['disc']) . '%' : '—') . '</td>' : '') . ($mixed ? '<td class="r"' . $open . '>' . Offer::num($i['vat']) . '%</td>' : '')
+                . '<td class="r"' . $open . '><b>' . Offer::money($t['lines'][$k]) . '</b></td></tr>'
+                . ($specs !== '' ? '<tr><td colspan="' . (4 + ($disc ? 1 : 0) + ($mixed ? 1 : 0)) . '" style="padding-top:0">' . $specs . '</td></tr>' : '');
         }
         $h .= '</tbody></table>';
         $row = static fn(string $l, string $v, string $c = ''): string => '<tr' . ($c ? ' class="' . $c . '"' : '') . '><td>' . $l . '</td><td class="r">' . $v . '</td></tr>';
