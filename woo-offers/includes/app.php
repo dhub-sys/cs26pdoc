@@ -1,0 +1,276 @@
+<?php
+namespace WooOffers;
+
+defined('ABSPATH') || exit;
+
+/** Router of the standalone app. */
+final class App
+{
+    const MESSAGES = [
+        'bad' => 'Τα στοιχεία δεν είναι σωστά ή ο λογαριασμός δεν έχει πρόσβαση.',
+        'human' => 'Ο έλεγχος ασφαλείας δεν ολοκληρώθηκε. Δοκίμασε ξανά.',
+        'locked' => 'Έγιναν πολλές προσπάθειες. Δοκίμασε ξανά σε λίγη ώρα.',
+        'setup' => 'Η σύνδεση δεν έχει ενεργοποιηθεί ακόμη: λείπουν τα κλειδιά Turnstile (WooCommerce → Προσφορές PDF).',
+        'expired' => 'Η διαδικασία σύνδεσης έληξε. Συνδέσου ξανά.',
+        'code' => 'Ο κωδικός δεν είναι σωστός.',
+        'code_expired' => 'Ο κωδικός δεν ισχύει πλέον. Ζήτησε νέο κωδικό.',
+        'wait' => 'Περίμενε λίγο πριν ζητήσεις νέο κωδικό.',
+        'mail' => 'Το email με τον κωδικό δεν στάλθηκε. Έλεγξε τις ρυθμίσεις email του site.',
+        'new' => 'Στείλαμε νέο κωδικό στο email σου.',
+    ];
+
+    private static function base(): string { return untrailingslashit((string) get_option('home')); }
+
+    public static function url(array $args = []): string
+    {
+        $url = get_option('permalink_structure') ? self::base() . '/' . Settings::access()['slug'] . '/' : self::base() . '/?woo_offers=1';
+        $url = is_ssl() ? set_url_scheme($url, 'https') : $url;
+        return $args ? add_query_arg(array_map('rawurlencode', array_map('strval', $args)), $url) : $url;
+    }
+
+    public static function is_request(): bool
+    {
+        if (is_admin() || wp_doing_ajax() || wp_doing_cron() || (defined('WP_CLI') && WP_CLI)) {
+            return false;
+        }
+        if (isset($_GET['woo_offers'])) {
+            return true;
+        }
+        $path = trim(rawurldecode((string) parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH)), '/');
+        $home = trim((string) parse_url(self::base(), PHP_URL_PATH), '/');
+        return $path !== '' && $path === trim($home . '/' . Settings::access()['slug'], '/');
+    }
+
+    public static function can_configure(): bool { return current_user_can('manage_woocommerce'); }
+
+    private static function param(string $k): string { return is_string($_GET[$k] ?? null) ? sanitize_text_field(wp_unslash($_GET[$k])) : ''; }
+
+    private static function go(array $args = []): void
+    {
+        wp_safe_redirect(self::url($args), 303);
+        exit;
+    }
+
+    public static function run(): void
+    {
+        if (!function_exists('WC')) {
+            wp_die('Το plugin προσφορών χρειάζεται ενεργό το WooCommerce.');
+        }
+        Install::maybe();
+        foreach (['DONOTCACHEPAGE', 'DONOTCACHEOBJECT', 'DONOTMINIFY'] as $c) {
+            defined($c) || define($c, true);
+        }
+        nocache_headers();
+        header('X-Robots-Tag: noindex, nofollow');
+        header('X-Frame-Options: SAMEORIGIN');
+        header('X-Content-Type-Options: nosniff');
+        header('Referrer-Policy: same-origin');
+        $post = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST';
+        $action = self::param('a');
+        if ($post && !self::same_origin()) {
+            wp_die('Μη έγκυρο αίτημα.', '', 403);
+        }
+        // The app has its own sign-in: a WordPress login in the same browser gives no access.
+        wp_set_current_user(0);
+        $user = Auth::user();
+        if (!$user) {
+            self::guest($post, $action);
+        }
+        wp_set_current_user($user->ID);
+        if ($post) {
+            self::post($action);
+        }
+        if ($action === 'pdf') {
+            $o = Offer::find((int) self::param('id'));
+            $o ? self::pdf($o, self::param('dl') === '1') : wp_die('Η προσφορά δεν βρέθηκε.', '', 404);
+        }
+        self::page($user);
+    }
+
+    private static function same_origin(): bool
+    {
+        $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+        if ($origin === '') {
+            return true; // Older clients; signed-in actions still need the token.
+        }
+        $host = parse_url($origin, PHP_URL_HOST);
+        return $host && strcasecmp($host, (string) preg_replace('/:\d+$/', '', $_SERVER['HTTP_HOST'] ?? '')) === 0;
+    }
+
+    private static function guest(bool $post, string $action): void
+    {
+        if ($post) {
+            $in = array_map(static fn($v) => is_string($v) ? $v : '', wp_unslash($_POST));
+            switch ($action) {
+                case 'login':
+                    $m = Auth::login($in);
+                    self::go($m ? ['m' => $m] : []);
+                case 'verify':
+                    $m = Auth::verify((string) preg_replace('/\D+/', '', $in['otp'] ?? ''));
+                    self::go($m ? ['m' => $m] : []);
+                case 'resend':
+                    self::go(['m' => Auth::resend() ?: 'new']);
+                case 'cancel':
+                    Auth::cancel();
+                    self::go();
+            }
+            self::json(['error' => 'Η σύνδεσή σου έληξε. Άνοιξε την εφαρμογή σε νέα καρτέλα, συνδέσου και μετά αποθήκευσε ξανά.'], 401);
+        }
+        if ($action !== '') {
+            self::go();
+        }
+        $pending = Auth::pending();
+        $code = self::param('m');
+        self::view($pending ? 'otp' : 'login', ['pending' => $pending, 'message' => self::MESSAGES[$code] ?? '', 'good' => $code === 'new']);
+        exit;
+    }
+
+    public static function json(array $data, int $status = 200): void
+    {
+        while (ob_get_level()) {
+            ob_end_clean();
+        }
+        status_header($status);
+        header('Content-Type: application/json; charset=utf-8');
+        echo wp_json_encode($data, JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    private static function pdf(array $o, bool $download = false): void
+    {
+        $bin = Pdf::render($o);
+        while (ob_get_level()) {
+            ob_end_clean();
+        }
+        status_header(200);
+        header('Content-Type: application/pdf');
+        header('Content-Length: ' . strlen($bin));
+        header('Content-Disposition: ' . ($download ? 'attachment' : 'inline') . '; filename="offer.pdf"; filename*=UTF-8\'\'' . rawurlencode(Pdf::filename($o)));
+        echo $bin;
+        exit;
+    }
+
+    private static function post(string $action): void
+    {
+        $token = $_SERVER['HTTP_X_WO_TOKEN'] ?? ($_POST['token'] ?? '');
+        if (!is_string($token) || !Auth::check_csrf($token)) {
+            self::json(['error' => 'Η σελίδα έληξε. Ανανέωσέ την και δοκίμασε ξανά.'], 403);
+        }
+        if ($action === 'logout') {
+            Auth::logout();
+            self::go();
+        }
+        $in = strpos($_SERVER['CONTENT_TYPE'] ?? '', 'application/json') === 0 ? json_decode((string) file_get_contents('php://input'), true) : [];
+        $in = is_array($in) ? $in : [];
+        try {
+            switch ($action) {
+                case 'search':
+                    self::json(Products::search(mb_substr(sanitize_text_field((string) ($in['q'] ?? '')), 0, 100), absint($in['cat'] ?? 0), absint($in['page'] ?? 1)));
+                case 'variations':
+                    self::json(['items' => Products::variations(absint($in['id'] ?? 0))]);
+                case 'lines':
+                    $ids = array_slice(array_unique(array_map('absint', (array) ($in['ids'] ?? []))), 0, 300);
+                    self::json(['items' => array_values(array_filter(array_map([Products::class, 'line'], $ids))), 'incl' => Settings::shop_incl()]);
+                case 'save':
+                    $o = Offer::save(Offer::sanitize($in));
+                    self::json(['id' => $o['id'], 'number' => $o['number'], 'status' => $o['status']]);
+                case 'preview':
+                    self::pdf(Offer::sanitize($in));
+                case 'duplicate':
+                    self::json(['url' => self::url(['v' => 'offer', 'id' => Offer::duplicate(absint($in['id'] ?? 0))['id']])]);
+                case 'delete':
+                    Offer::delete(absint($in['id'] ?? 0));
+                    self::json(['url' => self::url()]);
+                case 'send':
+                    self::send($in);
+                case 'settings':
+                case 'upload':
+                case 'remove_logo':
+                    if (!self::can_configure()) {
+                        self::json(['error' => 'Δεν έχεις δικαίωμα αλλαγής των ρυθμίσεων.'], 403);
+                    }
+                    if ($action === 'settings') {
+                        Settings::save($in);
+                        self::json(['ok' => true]);
+                    }
+                    if ($action === 'upload') {
+                        self::json(['url' => Settings::upload(sanitize_key($_POST['kind'] ?? ''), (array) ($_FILES['file'] ?? []))]);
+                    }
+                    Settings::set_logo(sanitize_key((string) ($in['kind'] ?? '')), '');
+                    self::json(['ok' => true]);
+            }
+        } catch (\RuntimeException $e) {
+            self::json(['error' => $e->getMessage()], 422);
+        } catch (\Throwable $e) {
+            error_log('Woo Offers: ' . $e);
+            self::json(['error' => 'Παρουσιάστηκε σφάλμα. Λεπτομέρειες υπάρχουν στο αρχείο σφαλμάτων του site.'], 500);
+        }
+        self::json(['error' => 'Άγνωστη ενέργεια.'], 400);
+    }
+
+    private static function send(array $in): void
+    {
+        $o = Offer::find(absint($in['id'] ?? 0));
+        $to = array_filter(array_map('sanitize_email', array_slice(explode(',', (string) ($in['to'] ?? '')), 0, 5)));
+        if (!$o || !$to) {
+            throw new \RuntimeException($o ? 'Συμπληρώστε έγκυρο email παραλήπτη.' : 'Η προσφορά δεν βρέθηκε.');
+        }
+        // An own random folder keeps a readable attachment name with every mailer plugin.
+        $dir = trailingslashit(get_temp_dir()) . 'wo-' . bin2hex(random_bytes(12));
+        if (!mkdir($dir, 0700)) {
+            throw new \RuntimeException('Δεν ήταν δυνατή η δημιουργία του συνημμένου.');
+        }
+        $file = $dir . '/Prosfora-' . (preg_replace('/[^A-Za-z0-9._-]+/', '-', $o['number']) ?: $o['id']) . '.pdf';
+        try {
+            file_put_contents($file, Pdf::render($o));
+            $s = Settings::all();
+            $headers = ['Content-Type: text/html; charset=UTF-8'];
+            if (is_email($s['email'])) {
+                $headers[] = 'Reply-To: ' . $s['email'];
+            }
+            $body = '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#172033">' . nl2br(esc_html(sanitize_textarea_field((string) ($in['body'] ?? '')))) . '</div>';
+            $ok = wp_mail($to, sanitize_text_field((string) ($in['subject'] ?? '')) ?: 'Προσφορά ' . $o['number'], $body, $headers, [$file]);
+        } finally {
+            @unlink($file);
+            @rmdir($dir);
+        }
+        if (!$ok) {
+            throw new \RuntimeException('Το email δεν στάλθηκε. Ελέγξτε τις ρυθμίσεις email του site.');
+        }
+        Offer::mark_sent($o['id']);
+        self::json(['ok' => true]);
+    }
+
+    private static function page(\WP_User $user): void
+    {
+        $v = self::param('v') ?: 'offers';
+        $data = ['user' => $user, 'nav' => $v];
+        if ($v === 'offer') {
+            $id = (int) self::param('id');
+            $data['offer'] = $id ? Offer::find($id) : Offer::blank();
+            if (!$data['offer']) {
+                self::go();
+            }
+            $data['nav'] = $id ? 'offers' : 'offer';
+        } elseif ($v === 'settings' && self::can_configure()) {
+            $data['settings'] = Settings::all();
+        } else {
+            $v = $data['nav'] = 'offers';
+            $data['filter'] = ['q' => self::param('q'), 'status' => self::param('status'), 'year' => self::param('year') === 'all' ? 0 : ((int) self::param('year') ?: (int) wp_date('Y')), 'page' => (int) self::param('p')];
+            $data['list'] = Offer::query($data['filter']);
+        }
+        $data['view'] = $v;
+        self::view('shell', $data);
+        exit;
+    }
+
+    public static function asset(string $file): string { return plugins_url('assets/' . $file, WOO_OFFERS_FILE) . '?v=' . VERSION; }
+
+    public static function view(string $name, array $data = []): void
+    {
+        status_header(200);
+        header('Content-Type: text/html; charset=utf-8');
+        extract($data, EXTR_SKIP);
+        require WOO_OFFERS_DIR . 'templates/' . $name . '.php';
+    }
+}

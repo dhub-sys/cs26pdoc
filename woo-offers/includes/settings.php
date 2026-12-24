@@ -1,0 +1,145 @@
+<?php
+namespace WooOffers;
+
+defined('ABSPATH') || exit;
+
+/** Business settings (edited inside the app) and access settings (edited in wp-admin only). */
+final class Settings
+{
+    const LOGOS = ['logo' => 'Λογότυπο επιχείρησης (PDF & σύνδεση)', 'sidebar_logo' => 'Λογότυπο μενού εφαρμογής', 'signature' => 'Σφραγίδα / υπογραφή', 'watermark' => 'Υδατογράφημα'];
+
+    private static ?array $cache = null;
+
+    public static function defaults(): array
+    {
+        return [
+            'company' => get_bloginfo('name'), 'activity' => '', 'address' => '', 'vat_no' => '', 'phone' => '',
+            'email' => get_option('admin_email'), 'website' => (string) preg_replace('#^https?://#', '', untrailingslashit(home_url())),
+            'logo' => '', 'sidebar_logo' => '', 'sidebar_white' => 1, 'signature' => '', 'watermark' => '', 'watermark_opacity' => 7,
+            'logo_mm' => 24, 'accent' => '#1d4ed8', 'on_accent' => '#ffffff',
+            'banks' => [],
+            'vat_rate' => 24, 'price_mode' => 'auto', 'offer_incl' => 1,
+            'pull_short' => 1, 'pull_attributes' => 1, 'pull_long' => 0,
+            'number_format' => '{year}-{num}', 'number_pad' => 3, 'valid_days' => 30,
+            'cover' => 1, 'show_images' => 1, 'show_sku' => 1, 'show_desc' => 1, 'show_links' => 0, 'show_banks' => 1,
+            'doc_title' => 'Οικονομική προσφορά', 'intro' => '', 'footer' => '',
+            'payment' => '', 'terms' => '<p>Η προσφορά ισχύει έως την ημερομηνία που αναγράφεται και για τις ποσότητες που περιλαμβάνει.</p>',
+            'mail_subject' => 'Προσφορά {number} – {company}',
+            'mail_body' => "Αγαπητέ/ή {customer},\n\nσας αποστέλλουμε συνημμένη την προσφορά {number}, συνολικής αξίας {total}.\nΗ προσφορά ισχύει έως {valid_until}.\n\nΕίμαστε στη διάθεσή σας για οποιαδήποτε διευκρίνιση.\n\n{company}",
+        ];
+    }
+
+    public static function all(): array
+    {
+        return self::$cache ??= array_merge(self::defaults(), (array) get_option('woo_offers_settings', []));
+    }
+
+    public static function get(string $key) { return self::all()[$key] ?? null; }
+
+    private static function store(array $s): void
+    {
+        update_option('woo_offers_settings', $s, false);
+        self::$cache = null;
+    }
+
+    public static function save(array $in): void
+    {
+        $s = self::all();
+        $text = static fn(string $k): string => sanitize_text_field((string) ($in[$k] ?? ''));
+        foreach (['company', 'activity', 'vat_no', 'phone', 'website', 'doc_title', 'footer', 'mail_subject'] as $k) {
+            $s[$k] = $text($k);
+        }
+        $s['email'] = sanitize_email((string) ($in['email'] ?? ''));
+        foreach (['address', 'mail_body'] as $k) {
+            $s[$k] = sanitize_textarea_field((string) ($in[$k] ?? ''));
+        }
+        foreach (['intro', 'payment', 'terms'] as $k) {
+            $s[$k] = Offer::clean_html((string) ($in[$k] ?? ''));
+        }
+        foreach (['sidebar_white', 'pull_short', 'pull_attributes', 'pull_long', 'offer_incl', 'cover', 'show_images', 'show_sku', 'show_desc', 'show_links', 'show_banks'] as $k) {
+            $s[$k] = empty($in[$k]) ? 0 : 1;
+        }
+        $s['accent'] = sanitize_hex_color((string) ($in['accent'] ?? '')) ?: '#1d4ed8';
+        $s['on_accent'] = sanitize_hex_color((string) ($in['on_accent'] ?? '')) ?: '#ffffff';
+        $s['logo_mm'] = Offer::clamp($in['logo_mm'] ?? 24, 8, 45);
+        $s['watermark_opacity'] = Offer::clamp($in['watermark_opacity'] ?? 7, 1, 40);
+        $s['vat_rate'] = Offer::clamp($in['vat_rate'] ?? 24, 0, 100);
+        $s['valid_days'] = (int) Offer::clamp($in['valid_days'] ?? 30, 0, 730);
+        $s['number_pad'] = (int) Offer::clamp($in['number_pad'] ?? 3, 1, 8);
+        $s['price_mode'] = in_array($in['price_mode'] ?? '', ['auto', 'incl', 'excl'], true) ? $in['price_mode'] : 'auto';
+        $format = $text('number_format');
+        $s['number_format'] = strpos($format, '{num}') !== false ? mb_substr($format, 0, 40) : '{year}-{num}';
+        $s['banks'] = [];
+        foreach (array_slice((array) ($in['banks'] ?? []), 0, 20) as $b) {
+            $row = ['name' => sanitize_text_field((string) ($b['name'] ?? '')), 'iban' => strtoupper(sanitize_text_field((string) ($b['iban'] ?? ''))), 'beneficiary' => sanitize_text_field((string) ($b['beneficiary'] ?? ''))];
+            if ($row['name'] !== '' || $row['iban'] !== '') {
+                $s['banks'][] = $row;
+            }
+        }
+        self::store($s);
+    }
+
+    /** Stores an uploaded logo. SVG is refused on purpose. */
+    public static function upload(string $key, array $file): string
+    {
+        if (!isset(self::LOGOS[$key])) {
+            throw new \RuntimeException('Άγνωστο είδος εικόνας.');
+        }
+        if (($file['size'] ?? 0) > 3 * MB_IN_BYTES) {
+            throw new \RuntimeException('Η εικόνα ξεπερνά τα 3 MB.');
+        }
+        require_once ABSPATH . 'wp-admin/includes/file.php';
+        $up = wp_handle_upload($file, ['test_form' => false, 'mimes' => ['png' => 'image/png', 'jpg|jpeg' => 'image/jpeg', 'webp' => 'image/webp']]);
+        if (!empty($up['error']) || empty($up['file'])) {
+            throw new \RuntimeException('Η εικόνα δεν ανέβηκε. Επιτρέπονται αρχεία PNG, JPG και WebP.');
+        }
+        if (!@getimagesize($up['file'])) {
+            wp_delete_file($up['file']);
+            throw new \RuntimeException('Το αρχείο δεν είναι έγκυρη εικόνα.');
+        }
+        self::set_logo($key, ltrim(substr($up['file'], strlen(wp_get_upload_dir()['basedir'])), '/\\'));
+        return self::logo_url($key);
+    }
+
+    public static function set_logo(string $key, string $relative): void
+    {
+        if (!isset(self::LOGOS[$key])) {
+            return;
+        }
+        $old = self::logo_path($key);
+        $s = self::all();
+        $s[$key] = $relative;
+        self::store($s);
+        if ($old !== '') {
+            wp_delete_file($old);
+        }
+    }
+
+    public static function logo_url(string $key): string
+    {
+        $rel = (string) self::get($key);
+        return $rel !== '' ? set_url_scheme(wp_get_upload_dir()['baseurl'] . '/' . str_replace('\\', '/', $rel)) : '';
+    }
+
+    public static function logo_path(string $key): string
+    {
+        $rel = (string) self::get($key);
+        $path = $rel !== '' ? wp_get_upload_dir()['basedir'] . '/' . $rel : '';
+        return $path !== '' && is_file($path) ? $path : '';
+    }
+
+    /** Whether the prices typed in WooCommerce include VAT. */
+    public static function shop_incl(): bool
+    {
+        $mode = self::get('price_mode');
+        if ($mode !== 'auto') {
+            return $mode === 'incl';
+        }
+        return wc_tax_enabled() ? wc_prices_include_tax() : true;
+    }
+
+    public static function access(): array
+    {
+        return array_merge(['slug' => 'offers-dashboard', 'roles' => ['administrator', 'shop_manager'], 'site_key' => '', 'secret_key' => ''], (array) get_option('woo_offers_access', []));
+    }
+}
