@@ -7,7 +7,16 @@
   var money = function (v) { return v.toLocaleString('el-GR', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' }) + ' ' + WO.currency; };
   var num = function (v) { var n = parseFloat(String(v).replace(',', '.')); return isFinite(n) ? n : 0; };
 
-  $('#wo-burger').addEventListener('click', function () { var c = document.documentElement.classList.toggle('is-slim'); try { localStorage.setItem('woSidebar', c ? '1' : '0'); } catch (e) {} });
+  // Wide screens: the sidebar shrinks to its icons. Narrow screens: it slides in over the page.
+  var root = document.documentElement, burger = $('#wo-burger'), menu = $('#wo-menu');
+  var aria = function () { burger.setAttribute('aria-expanded', String(!root.classList.contains('is-slim'))); };
+  burger.addEventListener('click', function () { root.classList.add('is-anim'); var c = root.classList.toggle('is-slim'); try { localStorage.setItem('woSidebar', c ? '1' : '0'); } catch (e) {} aria(); });
+  aria();
+  var drawer = function (on) { root.classList.toggle('is-open', on); menu.setAttribute('aria-expanded', String(on)); };
+  menu.addEventListener('click', function () { drawer(!root.classList.contains('is-open')); });
+  $('#wo-shade').addEventListener('click', function () { drawer(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && root.classList.contains('is-open')) { drawer(false); menu.focus(); } });
+  window.addEventListener('pageshow', function (e) { if (e.persisted) drawer(false); });
 
   var toastTimer;
   function toast(text, bad) { var t = $('#wo-toast'); t.textContent = text; t.className = 'wo-toast is-on' + (bad ? ' is-bad' : ''); clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.className = 'wo-toast'; }, bad ? 7000 : 3000); }

@@ -189,7 +189,7 @@ final class App
                     self::json(['url' => self::url(['v' => 'offer', 'id' => Offer::duplicate(absint($in['id'] ?? 0))['id']])]);
                 case 'delete':
                     Offer::delete(absint($in['id'] ?? 0));
-                    self::json(['url' => self::url()]);
+                    self::json(['url' => self::url(['v' => 'offers'])]);
                 case 'send':
                     self::send($in);
                 case 'plan_save':
@@ -323,15 +323,20 @@ final class App
 
     private static function page(\WP_User $user): void
     {
-        $v = self::param('v') ?: 'offers';
+        // Links to the offers list from before the overview had filters only.
+        $v = self::param('v') ?: (array_intersect_key($_GET, ['q' => 1, 'status' => 1, 'year' => 1]) ? 'offers' : 'overview');
         $data = ['user' => $user, 'nav' => $v];
         if ($v === 'offer') {
             $id = (int) self::param('id');
             $data['offer'] = $id ? Offer::find($id) : Offer::blank();
             if (!$data['offer']) {
-                self::go();
+                self::go(['v' => 'offers']);
             }
             $data['nav'] = $id ? 'offers' : 'offer';
+        } elseif ($v === 'overview') {
+            $data['overview'] = Overview::data(self::param('year') === 'all' ? 0 : ((int) self::param('year') ?: (int) wp_date('Y')));
+        } elseif ($v === 'help' || $v === 'changelog') {
+            // Text only.
         } elseif ($v === 'package') {
             $id = (int) self::param('id');
             $p = $id ? Packages::find($id) : array_merge(Packages::blank(), ['plan_id' => (int) self::param('plan')]);

@@ -5,7 +5,7 @@ $st = $list['stats'];
 $count = static fn(array $k): int => array_sum(array_map(static fn($x) => $st[$x]['n'] ?? 0, $k));
 $all = $count(array_keys(Offer::STATUSES));
 $year = $filter['year'] ?: 'all';
-$base = ['year' => $year] + ($filter['q'] !== '' ? ['q' => $filter['q']] : []);
+$base = ['v' => 'offers', 'year' => $year] + ($filter['q'] !== '' ? ['q' => $filter['q']] : []);
 $status = isset(Offer::STATUSES[$filter['status']]) ? $filter['status'] : '';
 ?>
 <header class="wo-head"><div><h1>Προσφορές<?php echo $filter['year'] ? ' ' . (int) $filter['year'] : ''; ?></h1><p>Δημιουργήστε προσφορές από τα προϊόντα του καταστήματος και αποθηκεύστε τες σε PDF.</p></div>
@@ -25,7 +25,7 @@ $cards = [
 <?php endforeach; ?></section>
 <section class="wo-card">
 <div class="wo-listbar"><nav class="wo-tabs"><a href="<?php echo esc_url(App::url($base)); ?>"<?php echo $status === '' ? ' class="is-active"' : ''; ?>>Όλες <b><?php echo $all; ?></b></a><?php foreach (Offer::STATUSES as $k => $l): ?><a href="<?php echo esc_url(App::url($base + ['status' => $k])); ?>"<?php echo $status === $k ? ' class="is-active"' : ''; ?>><?php echo esc_html(['draft' => 'Πρόχειρες', 'sent' => 'Απεσταλμένες', 'accepted' => 'Αποδεκτές', 'rejected' => 'Απορρίφθηκαν'][$k]); ?> <b><?php echo $count([$k]); ?></b></a><?php endforeach; ?></nav>
-<form method="get" action="<?php echo esc_url(App::url()); ?>" class="wo-filter"><?php if (!get_option('permalink_structure')): ?><input type="hidden" name="woo_offers" value="1"><?php endif; ?><?php if ($status): ?><input type="hidden" name="status" value="<?php echo esc_attr($status); ?>"><?php endif; ?>
+<form method="get" action="<?php echo esc_url(App::url()); ?>" class="wo-filter"><?php if (!get_option('permalink_structure')): ?><input type="hidden" name="woo_offers" value="1"><?php endif; ?><input type="hidden" name="v" value="offers"><?php if ($status): ?><input type="hidden" name="status" value="<?php echo esc_attr($status); ?>"><?php endif; ?>
 <input type="search" name="q" value="<?php echo esc_attr($filter['q']); ?>" placeholder="Αριθμός, κωδικός, πελάτης, έργο…" aria-label="Αναζήτηση">
 <select name="year" aria-label="Έτος" onchange="this.form.submit()"><?php foreach (Offer::years() as $y): ?><option<?php selected($filter['year'], $y); ?>><?php echo (int) $y; ?></option><?php endforeach; ?><option value="all"<?php selected($filter['year'], 0); ?>>Όλα τα έτη</option></select></form></div>
 <div class="wo-table"><table><thead><tr><th>Αρ.</th><th>Ημ/νία</th><th>Πελάτης</th><th>Έργο / τίτλος</th><th class="r">Καθαρή αξία</th><th class="r">Σύνολο</th><th>Κατάσταση</th><th></th></tr></thead><tbody>
