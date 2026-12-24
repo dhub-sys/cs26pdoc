@@ -8,7 +8,7 @@ final class Packages
 {
     const STATUSES = ['active' => 'Ενεργό', 'completed' => 'Ολοκληρωμένο'];
     /** Copied from the plan when the package is made; later changes of the plan do not touch it. */
-    const TERMS = ['mode', 'rate', 'min_cost', 'minutes', 'cost', 'months', 'min_minutes', 'step_minutes'];
+    const TERMS = ['mode', 'rate', 'min_cost', 'minutes', 'cost', 'months', 'min_minutes', 'step_minutes', 'on_min_cost', 'on_min_minutes', 'on_rate', 'on_step_minutes', 'travel', 'travel_minutes'];
 
     public static function blank(): array
     {
@@ -42,8 +42,11 @@ final class Packages
         return $d && $d->format('Y-m-d') === $v ? $v : '';
     }
 
-    /** What an amount of work costs. @return array{0:int,1:int,2:float} real minutes, charged minutes, cost */
-    public static function charge(array $p, int $minutes, float $price): array
+    /**
+     * What an amount of work costs; $visit adds the travel of an on-site visit.
+     * @return array{0:int,1:int,2:float} real minutes, charged minutes, cost
+     */
+    public static function charge(array $p, int $minutes, float $price, string $place = 'remote', bool $visit = false): array
     {
         $minutes = (int) Offer::clamp($minutes, 0, 100000);
         if ($p['mode'] === 'subscription') {
@@ -56,8 +59,18 @@ final class Packages
             throw new \RuntimeException('Συμπληρώστε τη διάρκεια σε λεπτά.');
         }
         // Prepaid time is worth what was paid for it; its own rates are for work outside the package.
-        return array_merge([$minutes], self::price($minutes, $p['mode'] === 'prepaid' ? ['rate' => Plans::hourly($p), 'min_cost' => 0] + $p : $p));
+        $rules = Plans::at($p, $place);
+        $visit = $visit && $place === 'onsite';
+        if ($p['mode'] === 'prepaid') {
+            $billable = self::price($minutes, $rules)[0] + ($visit ? $p['travel_minutes'] : 0);
+            return [$minutes, $billable, round($billable / 60 * Plans::hourly($p), 2)];
+        }
+        [$billable, $cost] = self::price($minutes, $rules);
+        return [$minutes, $billable, round($cost + ($visit ? $p['travel'] : 0), 2)];
     }
+
+    /** Whether a visit adds something in this package. */
+    public static function has_travel(array $p): bool { return ($p['mode'] === 'ongoing' && $p['travel'] > 0) || ($p['mode'] === 'prepaid' && $p['travel_minutes'] > 0); }
 
     /** Minimum charge, then steps of the hourly price. @return array{0:int,1:float} charged minutes, cost */
     public static function price(int $minutes, array $r): array
@@ -108,7 +121,7 @@ final class Packages
 
     private static function row(array $r): array
     {
-        $p = array_merge(self::blank(), (array) json_decode($r['data'], true));
+        $p = array_merge(self::blank(), Plans::legacy((array) json_decode($r['data'], true)));
         foreach (['number', 'status', 'title', 'start_date', 'sent_at'] as $k) {
             $p[$k] = $r[$k];
         }
@@ -203,8 +216,8 @@ final class Packages
     public static function entries(int $package): array
     {
         global $wpdb;
-        $rows = $wpdb->get_results($wpdb->prepare('SELECT id,work_date,title,description,actual,billable,cost FROM ' . Install::entries() . ' WHERE package_id=%d ORDER BY work_date, id', $package), ARRAY_A);
-        return array_map(static fn($r) => ['id' => (int) $r['id'], 'actual' => (int) $r['actual'], 'billable' => (int) $r['billable'], 'cost' => (float) $r['cost']] + $r, $rows);
+        $rows = $wpdb->get_results($wpdb->prepare('SELECT id,work_date,place,travel,title,description,actual,billable,cost FROM ' . Install::entries() . ' WHERE package_id=%d ORDER BY work_date, id', $package), ARRAY_A);
+        return array_map(static fn($r) => ['id' => (int) $r['id'], 'travel' => (int) $r['travel'], 'actual' => (int) $r['actual'], 'billable' => (int) $r['billable'], 'cost' => (float) $r['cost']] + $r, $rows);
     }
 
     /** Adds or changes a piece of work; time and cost always come from the terms of the package. */
@@ -220,8 +233,10 @@ final class Packages
         if ($title === '' || $date === '') {
             throw new \RuntimeException('Συμπληρώστε ημερομηνία και αίτημα / εργασία.');
         }
-        [$actual, $billable, $cost] = self::charge($p, absint($in['minutes'] ?? 0), Plans::amount($in['price'] ?? 0));
-        $row = ['work_date' => $date, 'title' => $title, 'description' => Plans::long($in['description'] ?? ''), 'actual' => $actual, 'billable' => $billable, 'cost' => $cost];
+        $place = Plans::place($in['place'] ?? '');
+        $visit = $place === 'onsite' && !empty($in['travel']) && self::has_travel($p);
+        [$actual, $billable, $cost] = self::charge($p, absint($in['minutes'] ?? 0), Plans::amount($in['price'] ?? 0), $place, $visit);
+        $row = ['work_date' => $date, 'place' => $place, 'travel' => (int) $visit, 'title' => $title, 'description' => Plans::long($in['description'] ?? ''), 'actual' => $actual, 'billable' => $billable, 'cost' => $cost];
         $id = absint($in['id'] ?? 0);
         if ($id) {
             if (!$wpdb->get_var($wpdb->prepare('SELECT id FROM ' . Install::entries() . ' WHERE id=%d AND package_id=%d', $id, $p['id']))) {
@@ -281,18 +296,6 @@ final class Packages
         $rows = $wpdb->get_results($wpdb->prepare("SELECT p.*, COALESCE(e.used,0) used, $net net FROM $from WHERE $where ORDER BY p.start_date DESC, p.id DESC LIMIT %d OFFSET %d", array_merge($args, [$per, ($page - 1) * $per])), ARRAY_A);
         $rows = array_map(static fn($r) => self::row($r) + ['used' => (int) $r['used'], 'net' => (float) $r['net']], $rows);
         return compact('rows', 'stats', 'total', 'page', 'pages');
-    }
-
-    /** Active packages, and $keep, with what an estimate takes from them. */
-    public static function sources(int $keep): array
-    {
-        global $wpdb;
-        $plans = array_column(Plans::all(), null, 'id');
-        $out = [];
-        foreach ($wpdb->get_results($wpdb->prepare('SELECT * FROM ' . Install::packages() . " WHERE status='active' OR id=%d ORDER BY customer, id DESC LIMIT 1000", $keep), ARRAY_A) as $r) {
-            $out[(int) $r['id']] = Estimates::from_package(self::row($r), $plans[(int) $r['plan_id']] ?? []);
-        }
-        return $out;
     }
 
     public static function years(): array

@@ -71,7 +71,7 @@ class Pdf
     protected static function e($v): string { return esc_html((string) $v); }
 
     /** Text written by the user: placeholders replaced after cleaning, with escaped values. */
-    private function rich(string $html): string
+    protected function rich(string $html): string
     {
         return strtr(Offer::clean_html($html), array_map([self::class, 'e'], $this->vars()));
     }
@@ -90,12 +90,45 @@ class Pdf
         return '<img src="var:' . $key . '" style="' . $style . '">';
     }
 
+    /** The same icons as in the report of the Joomla component. */
+    const ICONS = [
+        'calendar' => '<rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M8 3.5v4M16 3.5v4M4 9.5h16"/>',
+        'receipt' => '<path d="M6 3.5h12v17l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4-2 1.4v-17Z"/><path d="M9 8h6M9 12h6M9 16h4"/>',
+        'euro' => '<path d="M18 7.2A6.5 6.5 0 0 0 7.2 9.5M6 11h9M6 14h8.5M7.2 15.5A6.5 6.5 0 0 0 18 17"/>',
+        'clock' => '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.2v5.1l3.5 2.1"/>',
+        'wallet' => '<path d="M5 6.5h12.5a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2h10"/><path d="M14.5 11h5v5h-5a2.5 2.5 0 0 1 0-5Z"/><circle cx="15.3" cy="13.5" r=".55"/>',
+        'hourglass' => '<path d="M7 4h10M7 20h10M8 4c0 3.4 1.2 5.3 4 8-2.8 2.7-4 4.6-4 8M16 4c0 3.4-1.2 5.3-4 8 2.8 2.7 4 4.6 4 8"/><path d="M9.7 17.3h4.6"/>',
+        'pin' => '<path d="M12 21c4.5-5 6.5-8 6.5-11a6.5 6.5 0 0 0-13 0c0 3 2 6 6.5 11Z"/><circle cx="12" cy="10" r="2.4"/>',
+        'check' => '<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.8 2.8L16 9.5"/>',
+        'alert' => '<path d="M12 4 21 19.5H3Z"/><path d="M12 10v4.2M12 16.8v.2"/>',
+        'refresh' => '<path d="M19.5 11A7.8 7.8 0 0 0 5.6 7.4L4 9.2M4.5 13a7.8 7.8 0 0 0 13.9 3.6L20 14.8"/><path d="M4 4.8v4.4h4.4M20 19.2v-4.4h-4.4"/>',
+        'database' => '<ellipse cx="12" cy="6" rx="7.5" ry="2.8"/><path d="M4.5 6v12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8V6M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8"/>',
+        'shield' => '<path d="M12 3.5 19 6v5.5c0 4.4-2.9 7.6-7 9-4.1-1.4-7-4.6-7-9V6Z"/><path d="M9 12l2.2 2.2L15.2 10"/>',
+        'pulse' => '<path d="M3 12.5h4l2.5-7 4.5 13 2.5-6H21"/>',
+        'server' => '<rect x="4" y="4" width="16" height="7" rx="1.5"/><rect x="4" y="13" width="16" height="7" rx="1.5"/><path d="M7.5 7.5h.1M7.5 16.5h.1M11 7.5h5M11 16.5h5"/>',
+        'user' => '<circle cx="12" cy="8" r="3.8"/><path d="M4.8 20a7.2 7.2 0 0 1 14.4 0"/>',
+        'globe' => '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.5 3.6 5.3 3.6 8.5s-1.2 6-3.6 8.5c-2.4-2.5-3.6-5.3-3.6-8.5s1.2-6 3.6-8.5Z"/>',
+        'tool' => '<path d="M14.5 6.5a4 4 0 0 1 5-1.2l-2.8 2.8 1.2 1.2 2.8-2.8a4 4 0 0 1-5.4 5L8.6 18.2a2 2 0 0 1-2.8-2.8l6.7-6.7a4 4 0 0 1 2-2.2Z"/>',
+    ];
+
+    /** Up to four figures side by side. @param array $figures label => [icon, value] */
+    protected function boxes(array $figures): string
+    {
+        $cells = [];
+        foreach ($figures as $label => [$icon, $value]) {
+            $bg = ';background-color:#f4f6fa;vertical-align:middle;padding:4mm ';
+            $cells[] = '<td style="width:14mm' . $bg . '0 4mm 4mm;border-left:0.8mm solid ' . $this->s['accent'] . '">' . $this->icon(self::ICONS[$icon], 9) . '</td>'
+                . '<td style="width:' . round((178 - 4 * (count($figures) - 1)) / count($figures) - 14, 1) . 'mm' . $bg . '2mm 4mm 2mm"><span style="font-size:8pt;color:#475467">' . $label . '</span><br><span style="font-size:14pt;font-weight:bold;color:#101828">' . self::e($value) . '</span></td>';
+        }
+        return '<table style="margin-top:6mm;page-break-inside:avoid"><tr>' . implode('<td style="width:4mm"></td>', $cells) . '</tr></table>';
+    }
+
     /** A small JPEG/PNG of a product photo; other formats and very large originals are converted once and cached. */
     /** Line icon in the main colour. */
-    protected function icon(string $shapes, float $mm): string
+    protected function icon(string $shapes, float $mm, string $colour = ''): string
     {
         $key = 'wo' . (++$this->images);
-        $this->pdf->imageVars[$key] = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g fill="none" stroke="' . $this->s['accent'] . '" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' . $shapes . '</g></svg>';
+        $this->pdf->imageVars[$key] = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g fill="none" stroke="' . ($colour ?: $this->s['accent']) . '" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' . $shapes . '</g></svg>';
         return '<img src="var:' . $key . '" style="width:' . $mm . 'mm;height:' . $mm . 'mm">';
     }
 

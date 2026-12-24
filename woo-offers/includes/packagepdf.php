@@ -38,7 +38,9 @@ final class PackagePdf extends Pdf
         if ($o['description'] !== '') {
             return nl2br($this->plain($o['description']));
         }
-        $steps = ', με ελάχιστη χρέωση ' . $o['min_minutes'] . '′ ανά αίτημα και στη συνέχεια διαβάθμιση ανά ' . $o['step_minutes'] . '′. Οι τιμές είναι προ ΦΠΑ.';
+        $site = $o['mode'] === 'prepaid' && [$o['on_min_minutes'], $o['on_step_minutes'], $o['travel_minutes']] !== [$o['min_minutes'], $o['step_minutes'], 0]
+            ? ' Για επιτόπου εργασίες η ελάχιστη χρέωση είναι ' . $o['on_min_minutes'] . '′, με διαβάθμιση ανά ' . $o['on_step_minutes'] . '′' . ($o['travel_minutes'] ? ', και κάθε μετάβαση υπολογίζεται ως ' . $o['travel_minutes'] . '′' : '') . '.' : '';
+        $steps = ', με ελάχιστη χρέωση ' . $o['min_minutes'] . '′ ανά αίτημα και στη συνέχεια διαβάθμιση ανά ' . $o['step_minutes'] . '′.' . $site . ' Οι τιμές είναι προ ΦΠΑ.';
         $hour = Offer::money(Plans::hourly($o)) . ' / ώρα';
         return self::e([
             'prepaid' => 'Το προπληρωμένο πακέτο περιλαμβάνει ' . Offer::num($o['minutes'] / 60) . ' ώρες υποστήριξης, με κόστος ' . $hour . $steps,
@@ -48,15 +50,6 @@ final class PackagePdf extends Pdf
         ][$o['mode']]);
     }
 
-    /** The same icons as in the report of the Joomla component. */
-    const ICONS = [
-        'calendar' => '<rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M8 3.5v4M16 3.5v4M4 9.5h16"/>',
-        'receipt' => '<path d="M6 3.5h12v17l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4-2 1.4v-17Z"/><path d="M9 8h6M9 12h6M9 16h4"/>',
-        'euro' => '<path d="M18 7.2A6.5 6.5 0 0 0 7.2 9.5M6 11h9M6 14h8.5M7.2 15.5A6.5 6.5 0 0 0 18 17"/>',
-        'clock' => '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.2v5.1l3.5 2.1"/>',
-        'wallet' => '<path d="M5 6.5h12.5a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2h10"/><path d="M14.5 11h5v5h-5a2.5 2.5 0 0 1 0-5Z"/><circle cx="15.3" cy="13.5" r=".55"/>',
-        'hourglass' => '<path d="M7 4h10M7 20h10M8 4c0 3.4 1.2 5.3 4 8-2.8 2.7-4 4.6-4 8M16 4c0 3.4-1.2 5.3-4 8 2.8 2.7 4 4.6 4 8"/><path d="M9.7 17.3h4.6"/>',
-    ];
     const FIGURE_ICONS = ['Διάρκεια συνδρομής' => 'calendar', 'Αξία προ ΦΠΑ' => 'receipt', 'Αξία με ΦΠΑ' => 'euro', 'Εργασίες' => 'receipt', 'Συνολικός χρόνος' => 'clock', 'Συνολικό κόστος προ ΦΠΑ' => 'wallet',
         'Υπόλοιπο χρόνου' => 'clock', 'Διαθέσιμο ποσό προ ΦΠΑ' => 'wallet', 'Χρησιμοποιήθηκαν' => 'hourglass', 'Υπέρβαση χρόνου' => 'clock', 'Αξία υπέρβασης προ ΦΠΑ' => 'wallet'];
 
@@ -76,25 +69,45 @@ final class PackagePdf extends Pdf
             : ['Υπόλοιπο χρόνου' => Packages::hm($t['left']), 'Διαθέσιμο ποσό προ ΦΠΑ' => Offer::money(max(0, $t['left_money'])), 'Χρησιμοποιήθηκαν' => Packages::hm($t['used'])];
     }
 
+    /** Rows with the rules that the description does not say. */
+    private function rules(): array
+    {
+        $o = $this->o;
+        $rows = $o['mode'] === 'ongoing' && $o['description'] === '' && Plans::differs($o) ? array_slice(Plans::rules($o), 1, null, true) : Plans::outside($o);
+        $out = [];
+        foreach ($rows as $k => $v) {
+            $out[$o['mode'] === 'ongoing' ? $k : ($k === 'Χρέωση' ? 'Αιτήματα εκτός πακέτου' : 'Εκτός πακέτου: ' . mb_strtolower($k))] = mb_strtoupper(mb_substr($v, 0, 1)) . mb_substr($v, 1);
+        }
+        return $out;
+    }
+
+    /** What the work list says about an on-site visit. */
+    private function visit(array $e): string
+    {
+        if ($e['place'] !== 'onsite') {
+            return '';
+        }
+        $o = $this->o;
+        return '<div style="font-size:8.4pt;color:#667085">Επιτόπου' . ($e['travel'] ? ', με μετάβαση ' . ($o['mode'] === 'prepaid' ? $o['travel_minutes'] . '′' : Offer::money($o['travel'])) : '') . '</div>';
+    }
+
     protected function body(): string
     {
         $o = $this->o;
         $t = Packages::summary($o, $o['entries']);
-        $info = '<p style="line-height:1.6">' . $this->description() . '</p>' . $this->facts_table(['Πλάνο' => $o['plan_name'], 'Καλύπτει' => $o['covers'], 'Αιτήματα εκτός πακέτου' => preg_replace('/^ε/u', 'Ε', Plans::outside($o))]);
+        $info = '<p style="line-height:1.6">' . $this->description() . '</p>' . $this->facts_table(['Πλάνο' => $o['plan_name'], 'Καλύπτει' => $o['covers']] + $this->rules());
         $figures = self::figures($o, $t);
-        $cells = [];
+        $boxes = [];
         foreach ($figures as $label => $value) {
-            $bg = ';background-color:#f4f6fa;vertical-align:middle;padding:4mm ';
-            $cells[] = '<td style="width:14mm' . $bg . '0 4mm 4mm;border-left:0.8mm solid ' . $this->s['accent'] . '">' . $this->icon(self::ICONS[self::FIGURE_ICONS[$label]], 9) . '</td>'
-                . '<td style="width:' . round((178 - 4 * (count($figures) - 1)) / count($figures) - 14, 1) . 'mm' . $bg . '2mm 4mm 2mm"><span style="font-size:8pt;color:#475467">' . $label . '</span><br><span style="font-size:14pt;font-weight:bold;color:#101828">' . self::e($value) . '</span></td>';
+            $boxes[$label] = [self::FIGURE_ICONS[$label], $value];
         }
-        $info .= '<table style="margin-top:6mm;page-break-inside:avoid"><tr>' . implode('<td style="width:4mm"></td>', $cells) . '</tr></table>';
+        $info .= $this->boxes($boxes);
 
         $free = $o['mode'] === 'subscription';
         $priced = $o['mode'] === 'fixed';
         $work = '<table class="items" repeat_header="1"><thead><tr><th style="width:23mm">Ημ/νία</th><th>Αίτημα / εργασία</th>' . ($priced ? '' : '<th class="r" style="width:20mm">Χρόνος</th>') . ($free ? '' : '<th class="r" style="width:27mm">' . ($priced ? 'Τιμή' : 'Κόστος') . '<br>προ ΦΠΑ</th>') . '</tr></thead><tbody>';
         foreach ($o['entries'] as $e) {
-            $work .= '<tr><td style="white-space:nowrap">' . Offer::dmy($e['work_date']) . '</td><td><b style="color:#101828">' . self::e($e['title']) . '</b>' . ($e['description'] !== '' ? '<div style="font-size:8.4pt;line-height:1.55;color:#475467">' . nl2br(self::e($e['description'])) . '</div>' : '') . '</td>'
+            $work .= '<tr><td style="white-space:nowrap">' . Offer::dmy($e['work_date']) . '</td><td><b style="color:#101828">' . self::e($e['title']) . '</b>' . $this->visit($e) . ($e['description'] !== '' ? '<div style="font-size:8.4pt;line-height:1.55;color:#475467">' . nl2br(self::e($e['description'])) . '</div>' : '') . '</td>'
                 . ($priced ? '' : '<td class="r">' . ($free && !$e['actual'] ? '—' : Packages::hm($free ? $e['actual'] : $e['billable'])) . '</td>') . ($free ? '' : '<td class="r"><b>' . Offer::money($e['cost']) . '</b></td>') . '</tr>';
         }
         if (!$o['entries']) {

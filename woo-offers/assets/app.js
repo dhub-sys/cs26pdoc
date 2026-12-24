@@ -5,6 +5,9 @@
   // Same rounding as PHP round(): half away from zero, ignoring binary noise.
   var round = function (v, d) { var f = Math.pow(10, d === undefined ? 2 : d); var x = Number((Math.abs(v) * f).toFixed(6)); return (v < 0 ? -1 : 1) * Math.round(x) / f || 0; };
   var money = function (v) { return v.toLocaleString('el-GR', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' }) + ' ' + WO.currency; };
+  // The same rule as Packages::price(): minimum charge, then steps of the hourly price. Returns charged minutes and cost.
+  var charged = function (m, r) { var min = Math.max(1, Math.floor(r.min_minutes)), step = Math.max(1, Math.floor(r.step_minutes)), b = m <= min ? min : min + Math.ceil((m - min) / step) * step; return [b, round(r.min_cost > 0 ? r.min_cost + (b - min) / 60 * r.rate : b / 60 * r.rate)]; };
+  var rulesAt = function (t, place) { return place === 'onsite' ? { min_cost: t.on_min_cost, min_minutes: t.on_min_minutes, rate: t.on_rate > 0 ? t.on_rate : t.rate, step_minutes: t.on_step_minutes } : t; };
   var num = function (v) { var n = parseFloat(String(v).replace(',', '.')); return isFinite(n) ? n : 0; };
 
   // Wide screens: the sidebar shrinks to its icons. Narrow screens: it slides in over the page.
@@ -31,9 +34,6 @@
   }
   var fail = function (e) { toast(e.message === 'Failed to fetch' ? 'Δεν υπάρχει σύνδεση με τον διακομιστή.' : e.message, true); };
   function busy(btn, promise) { if (btn) btn.disabled = true; return promise.finally(function () { if (btn) btn.disabled = false; }); }
-
-  // On phones the menu scrolls sideways: bring the current page into view.
-  window.addEventListener('load', function () { var a = $('.wo-side nav .is-active'); if (a) a.parentNode.scrollLeft = a.offsetLeft - a.parentNode.offsetLeft - 40; });
 
   // Unsaved changes
   var dirty = false;
@@ -253,12 +253,24 @@
       var m = Math.floor(num(entry.elements.minutes.value)), out = $('#wo-charge');
       if (T.mode === 'subscription') out.textContent = 'Περιλαμβάνεται στη συνδρομή.';
       else if (T.mode === 'fixed') out.textContent = '';
-      else { var min = Math.max(1, T.min_minutes), step = Math.max(1, T.step_minutes), b = m <= min ? min : min + Math.ceil((m - min) / step) * step; var c = T.mode === 'ongoing' && T.min_cost > 0 ? T.min_cost + (b - min) / 60 * T.rate : b / 60 * T.hourly; out.textContent = m > 0 ? 'Χρέωση: ' + b + '′ · ' + money(round(c)) + ' προ ΦΠΑ' : ''; }
+      else {
+        var place = entry.elements.place.value, x = charged(m, rulesAt(T, place)), visit = travel && place === 'onsite' && entry.elements.travel.checked;
+        if (T.mode === 'prepaid') { x[0] += visit ? T.travel_minutes : 0; x[1] = x[0] / 60 * T.hourly; } else if (visit) x[1] += T.travel;
+        out.textContent = m > 0 ? 'Χρέωση: ' + x[0] + '′ · ' + money(round(x[1])) + ' προ ΦΠΑ' : '';
+      }
     }
+    var timed = T.mode === 'prepaid' || T.mode === 'ongoing', travel = $('#wo-travel');
+    if (entry) entry.elements.place.addEventListener('change', function () {
+      // An untouched duration follows the minimum of the kind of work.
+      var m = entry.elements.minutes, on = this.value === 'onsite', was = on ? T.min_minutes : T.on_min_minutes;
+      if (timed && !entry.elements.id.value && num(m.value) === was) m.value = on ? T.on_min_minutes : T.min_minutes;
+      if (travel) { travel.hidden = !on; entry.elements.travel.checked = on; } charge();
+    });
     function open(d) {
       var f = entry.elements; $('#wo-entry-title').textContent = d ? 'Επεξεργασία εργασίας' : 'Νέα εργασία';
       f.id.value = d ? d.id : ''; f.work_date.value = d ? d.work_date : P.today; f.title.value = d ? d.title : ''; f.description.value = d ? d.description : '';
-      f.minutes.value = d ? d.actual : (T.mode === 'prepaid' || T.mode === 'ongoing' ? T.min_minutes : 0); if (f.price) f.price.value = d ? d.cost : T.rate || '';
+      f.place.value = d ? d.place : 'remote'; if (travel) { travel.hidden = f.place.value !== 'onsite'; f.travel.checked = !!(d && d.travel); }
+      f.minutes.value = d ? d.actual : (timed ? T.min_minutes : 0); if (f.price) f.price.value = d ? d.cost : T.rate || '';
       charge(); entryBox.showModal(); f.title.focus();
     }
     entry.addEventListener('input', charge);
@@ -284,40 +296,116 @@
   if (estForm) (function () {
     var E = WO.est, list = $('#wo-est-items');
     var val = function (n) { return num(estForm.elements[n].value); };
-    // The same rule as Packages::price().
-    var price = function (m) { var min = Math.max(1, Math.floor(val('min_minutes'))), step = Math.max(1, Math.floor(val('step_minutes'))), b = m <= min ? min : min + Math.ceil((m - min) / step) * step, c = val('min_cost'), r = val('rate'); return [b, round(c > 0 ? c + (b - min) / 60 * r : b / 60 * r)]; };
+    var RATES = ['min_cost', 'min_minutes', 'rate', 'step_minutes', 'on_min_cost', 'on_min_minutes', 'on_rate', 'on_step_minutes', 'travel'];
+    var price = function (m, place) { var t = {}; RATES.forEach(function (k) { t[k] = val(k); }); return charged(m, rulesAt(t, place)); };
     var hm = function (m) { return ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + m % 60).slice(-2); };
     var add = function (i) {
       var d = document.createElement('div'); d.className = 'wo-est-item';
-      d.innerHTML = '<label class="wo-field is-title"><span>Εργασία</span><input data-i="title" maxlength="191" value="' + esc(i.title) + '"></label><label class="wo-field"><span>Χρόνος (λεπτά)</span><input data-i="minutes" type="number" min="0" max="100000" step="1" value="' + esc(i.minutes || '') + '"></label><label class="wo-field"><span>Τιμή (προαιρετική)</span><input data-i="price" type="number" min="0" step="0.01" inputmode="decimal" placeholder="αυτόματα" value="' + esc(i.price) + '"></label><div class="wo-est-cost"><small></small><strong></strong></div><button type="button" class="wo-iconbtn" title="Αφαίρεση" aria-label="Αφαίρεση εργασίας"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button><label class="wo-field is-desc"><span>Περιγραφή</span><textarea data-i="description" rows="2">' + esc(i.description) + '</textarea></label>';
+      d.innerHTML = '<label class="wo-field is-title"><span>Εργασία</span><input data-i="title" maxlength="191" value="' + esc(i.title) + '"></label><label class="wo-field"><span>Τρόπος</span><select data-i="place"><option value="remote">Remote</option><option value="onsite"' + (i.place === 'onsite' ? ' selected' : '') + '>On-site</option></select></label><label class="wo-field"><span>Χρόνος (λεπτά)</span><input data-i="minutes" type="number" min="0" max="100000" step="1" value="' + esc(i.minutes || '') + '"></label><label class="wo-field"><span>Τιμή (προαιρετική)</span><input data-i="price" type="number" min="0" step="0.01" inputmode="decimal" placeholder="αυτόματα" value="' + esc(i.price) + '"></label><div class="wo-est-cost"><small></small><strong></strong></div><button type="button" class="wo-iconbtn" title="Αφαίρεση" aria-label="Αφαίρεση εργασίας"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button><label class="wo-field is-desc"><span>Περιγραφή</span><textarea data-i="description" rows="2">' + esc(i.description) + '</textarea></label>';
       $('button', d).addEventListener('click', function () { d.remove(); touch(); draw(); }); list.appendChild(d); return d;
     };
     var read = function (d) { var o = {}; $$('[data-i]', d).forEach(function (i) { o[i.dataset.i] = i.value; }); return o; };
     function draw() {
       var net = 0, time = 0;
       $$('.wo-est-item', list).forEach(function (d) {
-        var i = read(d), m = Math.floor(num(i.minutes)), x = i.price !== '' ? [m, round(num(i.price))] : m > 0 ? price(m) : [0, 0];
+        var i = read(d), m = Math.floor(num(i.minutes)), x = i.price !== '' ? [m, round(num(i.price))] : m > 0 ? price(m, i.place) : [0, 0];
         net += x[1]; time += x[0]; $('.wo-est-cost small', d).textContent = x[0] ? 'χρέωση ' + hm(x[0]) : ''; $('.wo-est-cost strong', d).textContent = money(x[1]);
       });
-      net = round(net); var vat = round(net * val('vat_rate') / 100);
-      $('#wo-est-sum').innerHTML = [['Χρόνος', hm(time)], ['Καθαρή αξία', money(net)], ['ΦΠΑ', money(vat)], ['Σύνολο', money(round(net + vat))]].map(function (r) { return '<div><span>' + r[0] + '</span><strong>' + esc(r[1]) + '</strong></div>'; }).join('');
+      var travel = round(Math.floor(val('visits')) * val('travel')); net = round(net + travel); var vat = round(net * val('vat_rate') / 100);
+      $('#wo-est-sum').innerHTML = [['Χρόνος', hm(time)]].concat(travel ? [['Μετάβαση', money(travel)]] : [], [['Καθαρή αξία', money(net)], ['ΦΠΑ', money(vat)], ['Σύνολο', money(round(net + vat))]]).map(function (r) { return '<div><span>' + r[0] + '</span><strong>' + esc(r[1]) + '</strong></div>'; }).join('');
     }
     (E.items.length ? E.items : [{}]).forEach(add); draw();
     estForm.addEventListener('input', function () { touch(); draw(); }); estForm.addEventListener('change', touch);
-    estForm.elements.package_id.addEventListener('change', function () {
-      var p = E.packages[this.value]; if (!p) return;
-      Object.keys(p.customer).forEach(function (k) { var f = estForm.elements['customer.' + k]; if (f) f.value = p.customer[k]; });
-      ['min_cost', 'min_minutes', 'rate', 'step_minutes', 'vat_rate'].forEach(function (k) { estForm.elements[k].value = p[k]; }); draw();
+    // The first on-site job means a visit.
+    list.addEventListener('change', function (e) { var v = estForm.elements.visits; if (e.target.dataset.i === 'place' && e.target.value === 'onsite' && !num(v.value)) v.value = 1; draw(); });
+    var customer = $('#wo-customer');
+    if (customer) customer.addEventListener('change', function (e) {
+      e.stopPropagation(); var c = E.customers[this.value]; if (!c) return;
+      Object.keys(c).forEach(function (k) { var f = estForm.elements['customer.' + k]; if (f) f.value = c[k]; }); touch();
+    });
+    estForm.elements.plan_id.addEventListener('change', function () {
+      var p = E.plans[this.value]; if (!p) return;
+      RATES.forEach(function (k) { estForm.elements[k].value = p[k]; });
+      // A fixed price goes to a job that has neither time nor price yet.
+      $$('.wo-est-item', list).forEach(function (d) { var f = $('[data-i=price]', d); if (p.price !== null && !f.value && !$('[data-i=minutes]', d).value) f.value = p.price; });
+      draw();
     });
     estForm.addEventListener('submit', function (e) { e.preventDefault(); var d = collect(estForm); d.id = E.id; d.items = $$('.wo-est-item', list).map(read); busy(e.submitter, api('estimate_save', d)).then(function (r) { clean(); location.href = r.url; }).catch(fail); });
     var act = {
       add: function () { $('input', add({})).focus(); touch(); },
-      pdf: function () { if (dirty) return toast('Αποθηκεύστε πρώτα τις αλλαγές.', true); location.href = link('a=estimate_pdf&dl=1&id=' + E.id); },
-      mail: function () { if (dirty) return toast('Αποθηκεύστε πρώτα τις αλλαγές.', true); var d = $('#wo-mail'), f = $('form', d).elements; f.to.value = E.mail.to; f.subject.value = E.mail.subject; f.body.value = E.mail.body; d.showModal(); },
-      delete: function (b) { if (confirm('Να διαγραφεί οριστικά η εκτίμηση;')) busy(b, api('estimate_delete', { id: E.id })).then(function (r) { clean(); location.href = r.url; }).catch(fail); }
+      pdf: function () { if (dirty) return toast('Αποθηκεύστε πρώτα τις αλλαγές.', true); if (!E.items.length) return toast('Προσθέστε πρώτα τις εργασίες με τον χρόνο ή την τιμή τους.', true); location.href = link('a=estimate_pdf&dl=1&id=' + E.id); },
+      mail: function () { if (dirty) return toast('Αποθηκεύστε πρώτα τις αλλαγές.', true); if (!E.items.length) return toast('Προσθέστε πρώτα τις εργασίες με τον χρόνο ή την τιμή τους.', true); var d = $('#wo-mail'), f = $('form', d).elements; f.to.value = E.mail.to; f.subject.value = E.mail.subject; f.body.value = E.mail.body; d.showModal(); },
+      delete: function (b) { if (confirm('Να διαγραφεί οριστικά το αίτημα;')) busy(b, api('estimate_delete', { id: E.id })).then(function (r) { clean(); location.href = r.url; }).catch(fail); }
     };
     document.addEventListener('click', function (e) { var b = e.target.closest('[data-est]'); if (b) act[b.dataset.est](b); });
     if (E.id) $('#wo-mail form').addEventListener('submit', function (e) { e.preventDefault(); var f = e.target.elements; busy(e.submitter, api('estimate_send', { id: E.id, to: f.to.value, subject: f.subject.value, body: f.body.value })).then(function () { $('#wo-mail').close(); toast('Η εκτίμηση στάλθηκε.'); if (estForm.elements.status.value === 'draft') estForm.elements.status.value = 'sent'; }).catch(fail); });
+  })();
+
+  // ---- Maintenance contracts -------------------------------------------------------------------
+  var conForm = $('#wo-contract');
+  if (conForm) (function () {
+    var C = WO.con, list = $('#wo-routine'), workBox = $('#wo-workbox'), notes = $('#wo-report'), saving = Promise.resolve(), typed = false;
+    var addRow = function (r) {
+      var d = document.createElement('div'); d.className = 'wo-routine';
+      d.innerHTML = '<label class="wo-field"><span>Εργασία</span><input data-i="title" maxlength="191" value="' + esc(r.title) + '"></label><label class="wo-field"><span>Κατηγορία</span><select data-i="category">' + Object.keys(C.categories).map(function (k) { return '<option value="' + k + '"' + (k === r.category ? ' selected' : '') + '>' + esc(C.categories[k]) + '</option>'; }).join('') + '</select></label><label class="wo-field"><span>Τρόπος</span><select data-i="place"><option value="remote">Remote</option><option value="onsite"' + (r.place === 'onsite' ? ' selected' : '') + '>On-site</option></select></label><button type="button" class="wo-iconbtn" title="Αφαίρεση" aria-label="Αφαίρεση πάγιας εργασίας"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
+      $('button', d).addEventListener('click', function () { d.remove(); touch(); }); list.appendChild(d); return d;
+    };
+    C.routine.forEach(addRow);
+    conForm.addEventListener('input', touch); conForm.addEventListener('change', touch);
+    conForm.addEventListener('submit', function (e) {
+      e.preventDefault(); var d = collect(conForm); d.id = C.id; d.month = C.month;
+      d.routine = $$('.wo-routine', list).map(function (r) { var o = {}; $$('[data-i]', r).forEach(function (i) { o[i.dataset.i] = i.value; }); return o; });
+      busy(e.submitter, keep().then(function () { return api('contract_save', d); })).then(function (r) { clean(); location.href = r.url; }).catch(fail);
+    });
+    // The texts of the month save themselves; everything that uses them waits for that.
+    function keep() {
+      if (!typed) return saving;
+      typed = false;
+      var d = { contract: C.id, month: C.month, summary: $('[name=summary]', notes).value, next: $('[name=next]', notes).value };
+      saving = saving.catch(function () {}).then(function () { return api('contract_report', d); });
+      saving.catch(function () { typed = true; });
+      return saving;
+    }
+    if (notes) {
+      notes.addEventListener('input', function () { typed = true; });
+      notes.addEventListener('change', function () { keep().then(function () { toast('Τα κείμενα αποθηκεύτηκαν.'); }).catch(fail); });
+      window.addEventListener('beforeunload', function (e) { if (typed) { e.preventDefault(); e.returnValue = ''; } });
+    }
+    var show = function (r) { $('#wo-monthly').innerHTML = r.html; };
+    var work = function (b) { return JSON.parse(b.closest('tr').dataset.work); };
+    var send = function (b, action, d) { d.contract = C.id; d.month = C.month; return busy(b, api(action, d)).then(show); };
+    function open(w) {
+      var f = $('form', workBox).elements; $('#wo-work-title').textContent = w ? 'Επεξεργασία εργασίας' : 'Νέα εργασία';
+      w = w || { id: '', title: '', work_date: C.day, category: 'updates', place: 'remote', status: 'done', minutes: '', description: '' };
+      ['id', 'title', 'work_date', 'category', 'place', 'status', 'description'].forEach(function (k) { f[k].value = w[k]; }); f.minutes.value = w.minutes || '';
+      workBox.showModal(); f.title.focus();
+    }
+    if (workBox) $('form', workBox).addEventListener('submit', function (e) {
+      e.preventDefault(); var d = collect(e.target);
+      send(e.submitter, 'work_save', d).then(function () { workBox.close(); toast(d.work_date.slice(0, 7) === C.month ? 'Η εργασία αποθηκεύτηκε.' : 'Η εργασία μπήκε στον μήνα ' + d.work_date.slice(5, 7) + '/' + d.work_date.slice(0, 4) + '.'); }).catch(fail);
+    });
+    var act = {
+      add: function () { $('input', addRow({ category: 'updates' })).focus(); touch(); },
+      work: function () { open(null); },
+      edit: function (b) { open(work(b)); },
+      done: function (b) { send(b, 'work_done', { id: work(b).id }).catch(fail); },
+      remove: function (b) { if (confirm('Να διαγραφεί η εργασία;')) send(b, 'work_delete', { id: work(b).id }).catch(fail); },
+      routine: function (b) { if (dirty) return toast('Αποθηκεύστε πρώτα τις αλλαγές.', true); send(b, 'contract_routine', {}).then(function () { toast('Οι πάγιες εργασίες προστέθηκαν ως εκκρεμείς.'); }).catch(fail); },
+      pdf: function () { if (dirty) return toast('Αποθηκεύστε πρώτα τις αλλαγές.', true); keep().then(function () { location.href = link('a=contract_pdf&dl=1&id=' + C.id + '&m=' + C.month); }).catch(fail); },
+      mail: function () {
+        if (dirty) return toast('Αποθηκεύστε πρώτα τις αλλαγές.', true);
+        var k = $('#wo-monthly .wo-kpis').dataset, d = $('#wo-mail'), f = $('form', d).elements, note = $('#wo-mail-planned');
+        if (!+k.count) return toast('Δεν υπάρχουν ολοκληρωμένες εργασίες σε αυτόν τον μήνα.', true);
+        note.hidden = !+k.planned; note.textContent = +k.planned === 1 ? 'Μία εργασία εκκρεμεί και δεν θα εμφανιστεί στην αναφορά.' : k.planned + ' εργασίες εκκρεμούν και δεν θα εμφανιστούν στην αναφορά.';
+        f.to.value = C.mail.to; f.subject.value = C.mail.subject; f.body.value = C.mail.body; d.showModal();
+      },
+      delete: function (b) { if (confirm('Να διαγραφεί οριστικά το συμβόλαιο με όλες τις εργασίες του;')) busy(b, api('contract_delete', { id: C.id })).then(function (r) { clean(); typed = false; location.href = r.url; }).catch(fail); }
+    };
+    document.addEventListener('click', function (e) { var b = e.target.closest('[data-con]'); if (b) act[b.dataset.con](b); });
+    if (C.id) $('#wo-mail form').addEventListener('submit', function (e) {
+      e.preventDefault(); var f = e.target.elements;
+      busy(e.submitter, keep().then(function () { return api('contract_send', { id: C.id, month: C.month, to: f.to.value, subject: f.subject.value, body: f.body.value }); })).then(function (r) { $('#wo-mail').close(); toast('Η αναφορά στάλθηκε.'); var s = $('#wo-sent'); s.textContent = r.sent; s.classList.add('is-accepted'); }).catch(fail);
+    });
   })();
 
   // ---- Settings -------------------------------------------------------------------------------

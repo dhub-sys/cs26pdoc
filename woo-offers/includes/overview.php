@@ -23,6 +23,9 @@ final class Overview
             'packages_net' => array_sum(array_column($packages, 'net')),
             'packages_n' => array_sum(array_column($packages, 'n')),
             'active' => (int) $wpdb->get_var('SELECT COUNT(*) FROM ' . Install::packages() . " WHERE status='active'"),
+            'contracts' => Contracts::active(),
+            'last' => $last = Contracts::shift(wp_date('Y-m'), -1),
+            'unsent' => Contracts::unsent($last),
             'attention' => self::attention(),
             'recent' => self::recent($year),
         ];
@@ -36,7 +39,7 @@ final class Overview
     private static function stats(string $table, string $date, int $year): array
     {
         global $wpdb;
-        $out = array_fill_keys(array_keys(Offer::STATUSES), ['n' => 0, 'gross' => 0.0]);
+        $out = array_fill_keys(array_keys(Estimates::STATUSES), ['n' => 0, 'gross' => 0.0]);
         foreach ($wpdb->get_results("SELECT status, COUNT(*) n, SUM(gross) gross FROM $table WHERE " . self::between($date, $year) . ' GROUP BY status', ARRAY_A) as $r) {
             $out[$r['status']] = ['n' => (int) $r['n'], 'gross' => (float) $r['gross']];
         }
@@ -90,7 +93,7 @@ final class Overview
     {
         global $wpdb;
         $out = [];
-        foreach (['offer' => ['Προσφορά', Install::offers(), 'offer_date'], 'package' => ['Πακέτο', Install::packages(), 'start_date'], 'estimate' => ['Εκτίμηση', Install::estimates(), 'estimate_date']] as $view => [$label, $table, $date]) {
+        foreach (['offer' => ['Προσφορά', Install::offers(), 'offer_date'], 'package' => ['Πακέτο', Install::packages(), 'start_date'], 'estimate' => ['Αίτημα', Install::estimates(), 'estimate_date']] as $view => [$label, $table, $date]) {
             foreach ($wpdb->get_results("SELECT id, number, customer, title, status, updated_at FROM $table WHERE " . self::between($date, $year) . ' ORDER BY updated_at DESC, id DESC LIMIT 8', ARRAY_A) as $r) {
                 $out[] = $r + ['view' => $view, 'label' => $label];
             }

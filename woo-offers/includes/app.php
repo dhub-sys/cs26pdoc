@@ -90,7 +90,17 @@ final class App
         }
         if ($action === 'estimate_pdf') {
             $e = Estimates::find((int) self::param('id'));
-            $e ? self::output(EstimatePdf::report($e), EstimatePdf::filename($e), self::param('dl') === '1') : wp_die('Η εκτίμηση δεν βρέθηκε.', '', 404);
+            try {
+                Estimates::ready($e);
+            } catch (\RuntimeException $x) {
+                wp_die(esc_html($x->getMessage()), '', $e ? 422 : 404);
+            }
+            self::output(EstimatePdf::report($e), EstimatePdf::filename($e), self::param('dl') === '1');
+        }
+        if ($action === 'contract_pdf') {
+            $c = Contracts::find((int) self::param('id'));
+            $m = Contracts::month(self::param('m'));
+            $c ? self::output(ContractPdf::report($c, $m), ContractPdf::file($c, $m), self::param('dl') === '1') : wp_die('Το συμβόλαιο δεν βρέθηκε.', '', 404);
         }
         self::page($user);
     }
@@ -216,13 +226,38 @@ final class App
                     Estimates::delete(absint($in['id'] ?? 0));
                     self::json(['url' => self::url(['v' => 'estimates'])]);
                 case 'estimate_send':
-                    $e = Estimates::find(absint($in['id'] ?? 0));
-                    if (!$e) {
-                        throw new \RuntimeException('Η εκτίμηση δεν βρέθηκε.');
-                    }
+                    $e = Estimates::ready(Estimates::find(absint($in['id'] ?? 0)));
                     self::mail_pdf($in, 'Εκτίμηση ' . $e['number'], 'Ektimisi-' . (trim(preg_replace('/[^A-Za-z0-9._-]+/', '-', $e['number']), '-') ?: $e['id']), static fn() => EstimatePdf::report($e));
                     Estimates::mark_sent($e['id']);
                     self::json(['ok' => true]);
+                case 'contract_save':
+                    self::json(['url' => self::url(['v' => 'contract', 'id' => Contracts::save(Contracts::sanitize($in)), 'm' => Contracts::month($in['month'] ?? '')])]);
+                case 'contract_delete':
+                    Contracts::delete(absint($in['id'] ?? 0));
+                    self::json(['url' => self::url(['v' => 'contracts'])]);
+                case 'contract_report':
+                    Contracts::save_report($in);
+                    self::json(['ok' => true]);
+                case 'contract_routine':
+                    self::month(Contracts::add_routine($in), $in);
+                case 'work_save':
+                    self::month(Contracts::save_work($in), $in);
+                case 'work_done':
+                    self::month(Contracts::finish($in), $in);
+                case 'work_delete':
+                    self::month(Contracts::delete_work($in), $in);
+                case 'contract_send':
+                    $c = Contracts::find(absint($in['id'] ?? 0));
+                    if (!$c) {
+                        throw new \RuntimeException('Το συμβόλαιο δεν βρέθηκε.');
+                    }
+                    $m = Contracts::month($in['month'] ?? '');
+                    if (!Contracts::summary(Contracts::works($c['id'], $m))['count']) {
+                        throw new \RuntimeException('Δεν υπάρχουν ολοκληρωμένες εργασίες σε αυτόν τον μήνα.');
+                    }
+                    self::mail_pdf($in, 'Αναφορά συντήρησης ' . Contracts::month_name($m), 'Syntirisi-' . $m, static fn() => ContractPdf::report($c, $m));
+                    Contracts::mark_sent($c['id'], $m);
+                    self::json(['ok' => true, 'sent' => 'Στάλθηκε ' . wp_date('d/m/Y')]);
                 case 'entry_save':
                     self::work(Packages::save_entry($in));
                 case 'entry_delete':
@@ -296,12 +331,29 @@ final class App
                 add_filter('wp_mail_from', $as_from, PHP_INT_MAX);
                 add_filter('wp_mail_from_name', $as_name, PHP_INT_MAX);
             }
+            // Bounces, and with them the SPF check, belong to the domain of the sender. A mail server set by an SMTP plugin decides for itself.
+            $mailer = null;
+            $envelope = static function ($m) use ($from, &$mailer): void {
+                if (in_array($m->Mailer, ['mail', 'sendmail'], true) && $m->Sender === '') {
+                    $m->Sender = $from;
+                    $mailer = $m;
+                }
+            };
+            if ($from !== '') {
+                add_action('phpmailer_init', $envelope, PHP_INT_MAX);
+            }
             $body = '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#172033">' . nl2br(esc_html(sanitize_textarea_field((string) ($in['body'] ?? '')))) . '</div>';
             $ok = wp_mail($to, sanitize_text_field((string) ($in['subject'] ?? '')) ?: $subject, $body, $headers, [$file]);
         } finally {
             if (isset($as_from)) {
                 remove_filter('wp_mail_from', $as_from, PHP_INT_MAX);
                 remove_filter('wp_mail_from_name', $as_name, PHP_INT_MAX);
+            }
+            if (isset($envelope)) {
+                remove_action('phpmailer_init', $envelope, PHP_INT_MAX);
+                if ($mailer) {
+                    $mailer->Sender = ''; // WordPress keeps the same mailer for the next email.
+                }
             }
             @unlink($file);
             @rmdir($dir);
@@ -312,6 +364,14 @@ final class App
     }
 
     /** The figures and the work list of a package, after a change. */
+    private static function month(array $c, array $in): void
+    {
+        $works = Contracts::works($c['id'], Contracts::month($in['month'] ?? ''));
+        ob_start();
+        require WOO_OFFERS_DIR . 'templates/_month.php';
+        self::json(['html' => (string) ob_get_clean()]);
+    }
+
     private static function work(array $p): void
     {
         $entries = Packages::entries($p['id']);
@@ -348,17 +408,37 @@ final class App
             // Plans that are switched off stay visible only where they are in use.
             $data['plans'] = array_filter(Plans::all(), static fn($x) => $x['active'] || $x['id'] === $p['plan_id']);
             $data['nav'] = 'packages';
+        } elseif ($v === 'contract') {
+            $id = (int) self::param('id');
+            $data['contract'] = $id ? Contracts::find($id) : Contracts::blank();
+            if (!$data['contract']) {
+                self::go(['v' => 'contracts']);
+            }
+            $data['month'] = Contracts::month(self::param('m'));
+            $data['works'] = $id ? Contracts::works($id, $data['month']) : [];
+            $data['report'] = Contracts::report($id, $data['month']);
+            $data['nav'] = 'contracts';
+        } elseif ($v === 'contracts') {
+            $data['month'] = wp_date('Y-m');
+            $data['last'] = Contracts::shift($data['month'], -1);
+            $data['filter'] = ['q' => self::param('q'), 'status' => self::param('status'), 'page' => (int) self::param('p')];
+            $data['list'] = Contracts::query($data['filter'], $data['month']);
+            $data['unsent'] = Contracts::unsent($data['last']);
         } elseif ($v === 'estimate') {
             $id = (int) self::param('id');
-            $data['estimate'] = $id ? Estimates::find($id) : Estimates::blank(Packages::find((int) self::param('package')));
+            $data['plans'] = array_filter(Plans::all(), [Estimates::class, 'direct']);
+            // Without a plan in the address, the first active one.
+            $plan = Plans::find((int) self::param('plan')) ?: (array_values(array_filter($data['plans'], static fn($p) => $p['active']))[0] ?? null);
+            $data['estimate'] = $id ? Estimates::find($id) : Estimates::blank($plan && Estimates::direct($plan) ? $plan : null);
             if (!$data['estimate']) {
                 self::go(['v' => 'estimates']);
             }
-            $data['sources'] = Packages::sources($data['estimate']['package_id']);
-            $data['nav'] = 'estimates';
+            $data['customers'] = Estimates::customers();
+            $data['nav'] = 'plans';
         } elseif ($v === 'estimates') {
             $data['filter'] = ['q' => self::param('q'), 'status' => self::param('status'), 'page' => (int) self::param('p')];
             $data['list'] = Estimates::query($data['filter']);
+            $data['nav'] = 'plans';
         } elseif ($v === 'plan') {
             $id = (int) self::param('id');
             $data['plan'] = $id ? Plans::find($id) : Plans::blank();
@@ -368,6 +448,7 @@ final class App
             $data['nav'] = 'plans';
         } elseif ($v === 'plans') {
             $data['plans'] = Plans::all();
+            $data['open'] = Estimates::open();
         } elseif ($v === 'packages') {
             $data['filter'] = ['q' => self::param('q'), 'status' => self::param('status'), 'year' => (int) self::param('year'), 'page' => (int) self::param('p')];
             $data['list'] = Packages::query($data['filter']);

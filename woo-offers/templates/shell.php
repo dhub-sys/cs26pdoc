@@ -1,7 +1,7 @@
 <?php
 defined('ABSPATH') || exit;
 use WooOffers\{App, Auth, Offer, Settings};
-$title = ['overview' => 'Σύνοψη', 'help' => 'Documentation', 'changelog' => 'Changelog', 'offers' => 'Προσφορές', 'offer' => 'Προσφορά ' . ($offer['number'] ?? ''), 'settings' => 'Ρυθμίσεις', 'packages' => 'Πακέτα', 'package' => 'Πακέτο ' . ($package['number'] ?? ''), 'estimates' => 'Εκτιμήσεις κόστους', 'estimate' => 'Εκτίμηση ' . ($estimate['number'] ?? ''), 'plans' => 'Πλάνα', 'plan' => 'Πλάνο'][$view] . ' – ' . Settings::get('company');
+$title = ['overview' => 'Σύνοψη', 'help' => 'Documentation', 'changelog' => 'Changelog', 'offers' => 'Προσφορές', 'offer' => 'Προσφορά ' . ($offer['number'] ?? ''), 'settings' => 'Ρυθμίσεις', 'packages' => 'Πακέτα', 'package' => 'Πακέτο ' . ($package['number'] ?? ''), 'estimates' => 'Αιτήματα', 'estimate' => 'Αίτημα ' . ($estimate['number'] ?? ''), 'contracts' => 'Συντήρηση', 'contract' => 'Συμβόλαιο ' . ($contract['number'] ?? ''), 'plans' => 'Πλάνα', 'plan' => 'Πλάνο'][$view] . ' – ' . Settings::get('company');
 $logo = Settings::logo_url('sidebar_logo');
 $white = (bool) Settings::get('sidebar_white');
 if (!$logo) { $logo = Settings::logo_url('logo'); $white = true; }
@@ -11,7 +11,7 @@ $menu = [
     'offers' => ['Προσφορές', App::url(['v' => 'offers']), '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h4"/>'],
     'offer' => ['Νέα προσφορά', App::url(['v' => 'offer']), '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>'],
     'packages' => ['Πακέτα', App::url(['v' => 'packages']), '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>'],
-    'estimates' => ['Εκτιμήσεις', App::url(['v' => 'estimates']), '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/>'],
+    'contracts' => ['Συντήρηση', App::url(['v' => 'contracts']), '<path d="M12 3.5 19 6v5.5c0 4.4-2.9 7.6-7 9-4.1-1.4-7-4.6-7-9V6z"/><path d="M9 12l2.2 2.2L15.2 10"/>'],
     'plans' => ['Πλάνα', App::url(['v' => 'plans']), '<path d="M12 4l9 4.5-9 4.5-9-4.5z"/><path d="M3 13l9 4.5 9-4.5"/>'],
 ];
 if (App::can_configure()) $menu['settings'] = ['Ρυθμίσεις', App::url(['v' => 'settings']), '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'];

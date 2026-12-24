@@ -11,6 +11,9 @@ final class Install
     public static function plans(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_plans'; }
     public static function packages(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_packages'; }
     public static function estimates(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_estimates'; }
+    public static function contracts(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_contracts'; }
+    public static function works(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_works'; }
+    public static function reports(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_reports'; }
     public static function entries(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_entries'; }
 
     public static function maybe(): void
@@ -80,6 +83,8 @@ final class Install
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   package_id bigint(20) unsigned NOT NULL,
   work_date date NOT NULL,
+  place varchar(8) NOT NULL DEFAULT 'remote',
+  travel tinyint(1) NOT NULL DEFAULT 0,
   title varchar(191) NOT NULL,
   description text NOT NULL,
   actual int(10) unsigned NOT NULL DEFAULT 0,
@@ -108,6 +113,45 @@ final class Install
   KEY estimate_date (estimate_date)
 ) $c;");
         // One small table for OTP steps, sessions and failed-attempt counters.
+        dbDelta('CREATE TABLE ' . self::contracts() . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  number varchar(60) NOT NULL,
+  customer varchar(191) NOT NULL DEFAULT '',
+  title varchar(191) NOT NULL DEFAULT '',
+  status varchar(12) NOT NULL DEFAULT 'active',
+  start_date date NOT NULL,
+  fee decimal(14,2) NOT NULL DEFAULT 0,
+  data longtext NOT NULL,
+  created_by bigint(20) unsigned NOT NULL DEFAULT 0,
+  created_at datetime NOT NULL,
+  updated_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  UNIQUE KEY number (number)
+) $c;");
+        dbDelta('CREATE TABLE ' . self::works() . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  contract_id bigint(20) unsigned NOT NULL,
+  work_date date NOT NULL,
+  category varchar(12) NOT NULL DEFAULT 'other',
+  place varchar(8) NOT NULL DEFAULT 'remote',
+  status varchar(8) NOT NULL DEFAULT 'done',
+  title varchar(191) NOT NULL,
+  description text NOT NULL,
+  minutes int(10) unsigned NOT NULL DEFAULT 0,
+  created_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY contract_date (contract_id,work_date)
+) $c;");
+        dbDelta('CREATE TABLE ' . self::reports() . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  contract_id bigint(20) unsigned NOT NULL,
+  month char(7) NOT NULL,
+  summary text NOT NULL,
+  next text NOT NULL,
+  sent_at datetime NULL,
+  PRIMARY KEY  (id),
+  UNIQUE KEY contract_month (contract_id,month)
+) $c;");
         dbDelta('CREATE TABLE ' . self::auth() . " (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   kind varchar(10) NOT NULL,

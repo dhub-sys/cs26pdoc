@@ -19,7 +19,8 @@ final class Plans
 
     public static function blank(): array
     {
-        return ['id' => 0, 'name' => '', 'mode' => 'prepaid', 'active' => 1, 'rate' => 0.0, 'min_cost' => 0.0, 'minutes' => 600, 'cost' => 0.0, 'months' => 12, 'min_minutes' => 30, 'step_minutes' => 5,
+        return ['id' => 0, 'name' => '', 'mode' => 'prepaid', 'active' => 1, 'rate' => 0.0, 'min_cost' => 0.0, 'minutes' => 600, 'cost' => 0.0, 'months' => 12, 'min_minutes' => 15, 'step_minutes' => 15,
+            'on_min_cost' => 0.0, 'on_min_minutes' => 60, 'on_rate' => 0.0, 'on_step_minutes' => 30, 'travel' => 0.0, 'travel_minutes' => 0,
             'description' => '', 'pdf_title' => '', 'section_title' => '', 'work_title' => ''];
     }
 
@@ -39,15 +40,66 @@ final class Plans
         }
         if ($mode === 'fixed') {
             $p['rate'] = self::amount($in['price'] ?? 0);
-            $p['min_cost'] = 0.0;
+            $p['min_cost'] = $p['on_min_cost'] = $p['on_rate'] = $p['travel'] = 0.0;
+        }
+        if ($mode !== 'prepaid') {
+            $p['travel_minutes'] = 0;
         }
         return $p;
     }
 
-    /** The four charging rules: cost and minutes of the minimum charge, price per hour after it, step. */
+    const PLACES = ['remote' => 'Απομακρυσμένα', 'onsite' => 'Επιτόπου'];
+
+    public static function place($v): string { return $v === 'onsite' ? 'onsite' : 'remote'; }
+
+    /**
+     * The charging rules: cost and minutes of the minimum charge, price per hour after it, step. First for
+     * remote work, then ("on_") for work at the customer's premises, with the travel cost of a visit and
+     * the travel time it takes from prepaid hours.
+     */
     public static function rates_in(array $in): array
     {
-        return ['min_cost' => self::amount($in['min_cost'] ?? 0), 'min_minutes' => (int) Offer::clamp($in['min_minutes'] ?? 30, 1, 1440), 'rate' => self::amount($in['rate'] ?? 0), 'step_minutes' => (int) Offer::clamp($in['step_minutes'] ?? 5, 1, 1440)];
+        return ['min_cost' => self::amount($in['min_cost'] ?? 0), 'min_minutes' => (int) Offer::clamp($in['min_minutes'] ?? 15, 1, 1440), 'rate' => self::amount($in['rate'] ?? 0), 'step_minutes' => (int) Offer::clamp($in['step_minutes'] ?? 15, 1, 1440),
+            'on_min_cost' => self::amount($in['on_min_cost'] ?? 0), 'on_min_minutes' => (int) Offer::clamp($in['on_min_minutes'] ?? 60, 1, 1440), 'on_rate' => self::amount($in['on_rate'] ?? 0), 'on_step_minutes' => (int) Offer::clamp($in['on_step_minutes'] ?? 30, 1, 1440),
+            'travel' => self::amount($in['travel'] ?? 0), 'travel_minutes' => (int) Offer::clamp($in['travel_minutes'] ?? 0, 0, 1440)];
+    }
+
+    /** Records from before on-site rules existed charge both kinds of work the same. */
+    public static function legacy(array $data): array
+    {
+        if (!isset($data['on_rate']) && isset($data['rate'])) {
+            foreach (['min_cost' => 0.0, 'min_minutes' => 30, 'rate' => 0.0, 'step_minutes' => 5] as $k => $d) {
+                $data['on_' . $k] = $data[$k] ?? $d;
+            }
+            $data['travel'] = 0.0;
+            $data['travel_minutes'] = 0;
+        }
+        return $data;
+    }
+
+    /** The rules for a kind of work, under the plain names. Without an own price per hour, on-site work has the remote one. */
+    public static function at(array $p, string $place): array
+    {
+        return $place === 'onsite' ? ['min_cost' => $p['on_min_cost'], 'min_minutes' => $p['on_min_minutes'], 'rate' => $p['on_rate'] > 0 ? $p['on_rate'] : $p['rate'], 'step_minutes' => $p['on_step_minutes']]
+            : ['min_cost' => $p['min_cost'], 'min_minutes' => $p['min_minutes'], 'rate' => $p['rate'], 'step_minutes' => $p['step_minutes']];
+    }
+
+    /** Whether on-site work is charged in its own way. */
+    public static function differs(array $p): bool { return self::at($p, 'onsite') != self::at($p, 'remote') || $p['travel'] > 0; }
+
+    /** The rules in words: label => text. */
+    public static function rules(array $p): array
+    {
+        if (!self::differs($p)) {
+            return ['Χρέωση' => self::rates($p)];
+        }
+        return [self::PLACES['remote'] => self::rates($p), self::PLACES['onsite'] => self::rates(self::at($p, 'onsite'))] + ($p['travel'] > 0 ? ['Μετάβαση ανά επίσκεψη' => Offer::money($p['travel'])] : []);
+    }
+
+    private static function rules_line(array $p): string
+    {
+        $r = self::rules($p);
+        return count($r) === 1 ? reset($r) : implode(' · ', array_map(static fn($k, $v) => mb_strtolower($k) . ': ' . $v, array_keys($r), $r));
     }
 
     public static function rates(array $p): string
@@ -58,7 +110,7 @@ final class Plans
     }
 
     /** What work outside a prepaid package or subscription costs, if the plan says so. */
-    public static function outside(array $p): string { return in_array($p['mode'], ['prepaid', 'subscription'], true) && $p['rate'] > 0 ? self::rates($p) : ''; }
+    public static function outside(array $p): array { return in_array($p['mode'], ['prepaid', 'subscription'], true) && $p['rate'] > 0 ? self::rules($p) : []; }
 
     /** Price per hour. Not rounded for prepaid hours, so that using all of them uses exactly the amount paid. */
     public static function hourly(array $p): float
@@ -70,21 +122,24 @@ final class Plans
     public static function terms(array $p): string
     {
         $steps = 'ελάχιστη χρέωση ' . $p['min_minutes'] . '′, βήμα ' . $p['step_minutes'] . '′';
-        $out = self::outside($p) !== '' ? ' · εκτός πακέτου: ' . self::rates($p) : '';
+        if ([$p['on_min_minutes'], $p['on_step_minutes'], $p['travel_minutes']] !== [$p['min_minutes'], $p['step_minutes'], 0]) {
+            $steps .= ' (επιτόπου ' . $p['on_min_minutes'] . '′ / ' . $p['on_step_minutes'] . '′' . ($p['travel_minutes'] ? ', μετάβαση ' . $p['travel_minutes'] . '′' : '') . ')';
+        }
+        $out = self::outside($p) ? ' · εκτός πακέτου: ' . self::rules_line($p) : '';
         switch ($p['mode']) {
             case 'subscription':
                 return $p['months'] . ($p['months'] === 1 ? ' μήνας' : ' μήνες') . ' · ' . Offer::money($p['cost']) . $out;
             case 'fixed':
                 return $p['rate'] > 0 ? 'προτεινόμενη τιμή ' . Offer::money($p['rate']) : 'τιμή ανά εργασία';
             case 'ongoing':
-                return self::rates($p);
+                return self::rules_line($p);
         }
         return Offer::num($p['minutes'] / 60) . ' ώρες · ' . Offer::money($p['cost']) . ' (' . Offer::money(self::hourly($p)) . '/ώρα) · ' . $steps . $out;
     }
 
     private static function row(array $r): array
     {
-        return array_merge(self::blank(), (array) json_decode($r['data'], true), ['id' => (int) $r['id'], 'name' => $r['name'], 'active' => (int) $r['active']]);
+        return array_merge(self::blank(), self::legacy((array) json_decode($r['data'], true)), ['id' => (int) $r['id'], 'name' => $r['name'], 'active' => (int) $r['active']]);
     }
 
     /** @return array every plan with the number of its packages in "used" */
@@ -114,8 +169,8 @@ final class Plans
         if ($p['mode'] === 'ongoing' && $p['rate'] <= 0) {
             throw new \RuntimeException('Συμπληρώστε την τιμή ανά ώρα.');
         }
-        if ($p['mode'] !== 'fixed' && $p['min_cost'] > 0 && $p['rate'] <= 0) {
-            throw new \RuntimeException('Μαζί με το κόστος ελάχιστης χρέωσης συμπληρώστε και το κόστος ανά ώρα.');
+        if ($p['mode'] !== 'fixed' && ($p['min_cost'] > 0 || $p['on_min_cost'] > 0 || $p['on_rate'] > 0) && $p['rate'] <= 0) {
+            throw new \RuntimeException('Συμπληρώστε και το κόστος ανά ώρα για τις απομακρυσμένες εργασίες.');
         }
         $data = $p;
         unset($data['id'], $data['name'], $data['active']);

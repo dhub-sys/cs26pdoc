@@ -1,6 +1,6 @@
 <?php
 defined('ABSPATH') || exit;
-use WooOffers\{App, Packages, Plans, Settings};
+use WooOffers\{App, Offer, Packages, Plans, Settings};
 $p = $package; $c = $p['customer']; $id = (int) $p['id'];
 $in = static function (string $name, string $label, $value, string $attr = '') { echo '<label class="wo-field"><span>' . esc_html($label) . '</span><input name="' . $name . '" value="' . esc_attr((string) $value) . '" ' . $attr . '></label>'; };
 $locked = $id && $entries;
@@ -11,7 +11,7 @@ $terms = array_intersect_key($p, array_flip(Packages::TERMS)) + ['hourly' => $id
 <script>window.WO.pack=<?php echo wp_json_encode(['id' => $id, 'terms' => $terms, 'mail' => $mail, 'today' => wp_date('Y-m-d')], JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE); ?>;</script>
 <form id="wo-package" autocomplete="off">
 <header class="wo-head is-sticky"><div><h1><?php echo $id ? 'Πακέτο ' . esc_html($p['number']) : 'Νέο πακέτο'; ?></h1><p id="wo-dirty"><?php echo $id ? esc_html($c['name'] . ' · ' . ($p['title'] ?: $p['plan_name'])) : 'Επιλέξτε πλάνο και πελάτη. Οι εργασίες προστίθενται μετά την αποθήκευση.'; ?></p></div>
-<div class="wo-actions"><?php if ($id): ?><button type="button" class="wo-btn" data-pack="pdf">Λήψη PDF</button><button type="button" class="wo-btn" data-pack="mail">Αποστολή με email</button><a class="wo-btn" href="<?php echo esc_url(App::url(['v' => 'estimate', 'package' => $id])); ?>">Εκτίμηση εκτός πακέτου</a><?php endif; ?><button type="submit" class="wo-btn is-primary">Αποθήκευση</button></div></header>
+<div class="wo-actions"><?php if ($id): ?><button type="button" class="wo-btn" data-pack="pdf">Λήψη PDF</button><button type="button" class="wo-btn" data-pack="mail">Αποστολή με email</button><?php endif; ?><button type="submit" class="wo-btn is-primary">Αποθήκευση</button></div></header>
 <?php if ($id): ?><div id="wo-work"><?php require __DIR__ . '/_work.php'; ?></div><?php endif; ?>
 <?php if (!$plans): ?><section class="wo-card"><p>Χρειάζεται πρώτα ένα πλάνο. <a href="<?php echo esc_url(App::url(['v' => 'plan'])); ?>">Δημιουργία πλάνου</a></p></section><?php endif; ?>
 <section class="wo-card"><h2>Στοιχεία πακέτου</h2><div class="wo-grid">
@@ -33,7 +33,9 @@ $in('customer.address', 'Διεύθυνση', $c['address']); $in('customer.phon
 <dialog id="wo-entry" class="wo-dialog is-narrow"><form method="dialog"><div class="wo-dialog-bar"><strong id="wo-entry-title">Νέα εργασία</strong><button type="button" class="wo-close" data-close aria-label="Κλείσιμο">×</button></div><div class="wo-dialog-body"><input type="hidden" name="id">
 <div class="wo-grid"><label class="wo-field"><span>Ημερομηνία</span><input type="date" name="work_date" required></label>
 <label class="wo-field"><span>Διάρκεια σε λεπτά<?php echo in_array($p['mode'], ['subscription', 'fixed'], true) ? ' (ενημερωτικά)' : ''; ?></span><input type="number" name="minutes" min="<?php echo in_array($p['mode'], ['subscription', 'fixed'], true) ? 0 : 1; ?>" max="100000" step="1" required></label>
+<label class="wo-field"><span>Τρόπος</span><select name="place"><option value="remote">Απομακρυσμένα (remote)</option><option value="onsite">Επιτόπου (on-site)</option></select></label>
 <?php if ($p['mode'] === 'fixed'): ?><label class="wo-field"><span>Τιμή προ ΦΠΑ</span><input type="number" name="price" min="0" step="0.01" inputmode="decimal" required></label><?php endif; ?></div>
+<?php if (Packages::has_travel($p)): ?><label class="wo-check" id="wo-travel" hidden><input type="checkbox" name="travel" value="1"><span>Με μετάβαση (<?php echo esc_html($p['mode'] === 'prepaid' ? $p['travel_minutes'] . '′' : Offer::money($p['travel'])); ?>)</span></label><?php endif; ?>
 <label class="wo-field"><span>Αίτημα / εργασία</span><input name="title" required maxlength="191"></label><label class="wo-field"><span>Περιγραφή (προαιρετικά)</span><textarea name="description" rows="4"></textarea></label>
 <p class="wo-hint" id="wo-charge"></p><button type="submit" class="wo-btn is-primary">Αποθήκευση εργασίας</button></div></form></dialog>
 <dialog id="wo-mail" class="wo-dialog is-narrow"><form method="dialog"><div class="wo-dialog-bar"><strong>Αποστολή με email</strong><button type="button" class="wo-close" data-close aria-label="Κλείσιμο">×</button></div><div class="wo-dialog-body">

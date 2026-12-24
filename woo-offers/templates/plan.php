@@ -17,12 +17,17 @@ $in('price', 'Προτεινόμενη τιμή εργασίας προ ΦΠΑ',
 <label class="wo-field"><span>Περιγραφή (εμφανίζεται στο PDF)</span><textarea name="description" rows="4" placeholder="Αν μείνει κενό, γράφονται αυτόματα οι όροι του πλάνου."><?php echo esc_textarea($p['description']); ?></textarea></label>
 <div class="wo-checks"><label class="wo-check"><input type="checkbox" name="active" value="1"<?php checked($p['active'], 1); ?>><span>Διαθέσιμο για νέα πακέτα</span></label></div></section>
 <section class="wo-card" data-modes="prepaid ongoing subscription"><h2>Κανόνες χρέωσης (προ ΦΠΑ)</h2>
-<p class="wo-hint" data-modes="ongoing">Κάθε εργασία χρεώνεται με την ελάχιστη χρέωση και, αν ξεπεράσει τον χρόνο της, με το κόστος ανά ώρα στο βήμα που ορίζεις.</p>
-<p class="wo-hint" data-modes="prepaid">Ο χρόνος και το βήμα ισχύουν και για τις ώρες που αφαιρούνται από το πακέτο. Τα δύο κόστη ισχύουν για αιτήματα <b>εκτός</b> πακέτου και περνούν στις εκτιμήσεις κόστους.</p>
-<p class="wo-hint" data-modes="subscription">Ισχύουν για αιτήματα <b>εκτός</b> συνδρομής και περνούν στις εκτιμήσεις κόστους.</p>
-<div class="wo-grid"><?php $rate = $p['mode'] === 'fixed' ? 0 : $p['rate'];
-$in('min_cost', 'Κόστος ελάχιστης χρέωσης (€)', $p['min_cost'], $money, '', 'Με 0 υπολογίζεται από το κόστος ανά ώρα.'); $in('min_minutes', 'Χρόνος ελάχιστης χρέωσης (λεπτά)', $p['min_minutes'], 'type="number" min="1" max="1440"');
-$in('rate', 'Κόστος ανά ώρα (€)', $rate, $money, '', 'Μετά τον χρόνο της ελάχιστης χρέωσης.'); $in('step_minutes', 'Βήμα χρέωσης (λεπτά)', $p['step_minutes'], 'type="number" min="1" max="1440"', '', 'Ο χρόνος στρογγυλεύει προς τα πάνω σε αυτό το βήμα.'); ?></div></section>
+<p class="wo-hint" data-modes="ongoing">Κάθε εργασία χρεώνεται με την ελάχιστη χρέωση και, αν ξεπεράσει τον χρόνο της, με το κόστος ανά ώρα στο βήμα που ορίζεις. Με αυτές τις χρεώσεις υπολογίζονται και τα αιτήματα που ανοίγεις από το πλάνο.</p>
+<p class="wo-hint" data-modes="prepaid">Οι χρόνοι και τα βήματα ισχύουν και για τις ώρες που αφαιρούνται από το πακέτο. Τα ποσά σε € είναι προαιρετικά: γράφονται στην αναφορά ως τιμές για εργασίες <b>εκτός</b> πακέτου.</p>
+<p class="wo-hint" data-modes="subscription">Προαιρετικά: γράφονται στην αναφορά ως τιμές για εργασίες <b>εκτός</b> συνδρομής.</p>
+<?php $rate = $p['mode'] === 'fixed' ? 0 : $p['rate']; $min = 'type="number" min="1" max="1440"'; ?>
+<h3>Απομακρυσμένα (remote)</h3><div class="wo-grid"><?php
+$in('min_cost', 'Κόστος ελάχιστης χρέωσης (€)', $p['min_cost'], $money, '', 'Με 0 υπολογίζεται από το κόστος ανά ώρα.'); $in('min_minutes', 'Χρόνος ελάχιστης χρέωσης (λεπτά)', $p['min_minutes'], $min);
+$in('rate', 'Κόστος ανά ώρα (€)', $rate, $money, '', 'Μετά τον χρόνο της ελάχιστης χρέωσης.'); $in('step_minutes', 'Βήμα χρέωσης (λεπτά)', $p['step_minutes'], $min, '', 'Ο χρόνος στρογγυλεύει προς τα πάνω σε αυτό το βήμα.'); ?></div>
+<h3>Επιτόπου στον πελάτη (on-site)</h3><div class="wo-grid"><?php
+$in('on_min_cost', 'Κόστος ελάχιστης χρέωσης (€)', $p['on_min_cost'], $money, '', 'Με 0 υπολογίζεται από το κόστος ανά ώρα.'); $in('on_min_minutes', 'Χρόνος ελάχιστης χρέωσης (λεπτά)', $p['on_min_minutes'], $min);
+$in('on_rate', 'Κόστος ανά ώρα (€)', $p['on_rate'], $money, '', 'Με 0 ισχύει το κόστος ανά ώρα των απομακρυσμένων.'); $in('on_step_minutes', 'Βήμα χρέωσης (λεπτά)', $p['on_step_minutes'], $min);
+$in('travel', 'Κόστος μετάβασης ανά επίσκεψη (€)', $p['travel'], $money); $in('travel_minutes', 'Χρόνος μετάβασης από το πακέτο (λεπτά)', $p['travel_minutes'], 'type="number" min="0" max="1440"', 'prepaid', 'Αφαιρείται από τις ώρες σε κάθε επίσκεψη.'); ?></div></section>
 <section class="wo-card"><h2>Τίτλοι στο PDF</h2><p class="wo-hint">Όποιος μείνει κενός παίρνει τον προεπιλεγμένο.</p><div class="wo-grid"><?php
 $in('pdf_title', 'Τίτλος εγγράφου', $p['pdf_title'], 'placeholder="Αναλυτικό δελτίο εργασιών" maxlength="191"'); $in('section_title', 'Τίτλος πληροφοριών', $p['section_title'], 'placeholder="Πληροφορίες πλάνου" maxlength="191"'); $in('work_title', 'Τίτλος εργασιών', $p['work_title'], 'placeholder="Εργασίες" maxlength="191"'); ?></div></section>
 </form>

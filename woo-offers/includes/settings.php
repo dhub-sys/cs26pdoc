@@ -26,7 +26,8 @@ final class Settings
             'spec_cols' => 2, 'spec_style' => 'divider', 'spec_size' => 'small',
             'doc_title' => 'Οικονομική προσφορά', 'intro' => '', 'footer' => '',
             'payment' => '', 'terms' => '<p>Η προσφορά ισχύει έως την ημερομηνία που αναγράφεται και για τις ποσότητες που περιλαμβάνει.</p>',
-            'est_title' => 'Εκτίμηση κόστους', 'est_min_cost' => 0, 'est_min_minutes' => 30, 'est_rate' => 0, 'est_step_minutes' => 5,
+            'est_title' => 'Εκτίμηση κόστους', 'est_min_cost' => 0, 'est_min_minutes' => 15, 'est_rate' => 0, 'est_step_minutes' => 15,
+            'est_on_min_cost' => 0, 'est_on_min_minutes' => 60, 'est_on_rate' => 0, 'est_on_step_minutes' => 30, 'est_travel' => 0,
             'est_terms' => 'Το παρόν αποτελεί πρώτη εκτίμηση κόστους. Αν κατά την εκτέλεση χρειαστούν πρόσθετες εργασίες, θα ενημερωθείτε πριν από οποιαδήποτε επιπλέον χρέωση.',
             'mail_subject' => 'Προσφορά {number} – {company}',
             'mail_body' => "Αγαπητέ/ή {customer},\n\nσας αποστέλλουμε συνημμένη την προσφορά {number}, συνολικής αξίας {total}.\nΗ προσφορά ισχύει έως {valid_until}.\n\nΕίμαστε στη διάθεσή σας για οποιαδήποτε διευκρίνιση.\n\n{company}",
@@ -65,7 +66,13 @@ final class Settings
         }
         $s['mail_from'] = sanitize_email($from);
         $s['mail_from_name'] = self::plain_name($text('mail_from_name'));
-        foreach (Plans::rates_in(['min_cost' => $in['est_min_cost'] ?? 0, 'min_minutes' => $in['est_min_minutes'] ?? 30, 'rate' => $in['est_rate'] ?? 0, 'step_minutes' => $in['est_step_minutes'] ?? 5]) as $k => $v) {
+        $rates = [];
+        foreach (array_keys(Estimates::RATES) as $k) {
+            if (isset($in['est_' . $k])) {
+                $rates[$k] = $in['est_' . $k];
+            }
+        }
+        foreach (array_intersect_key(Plans::rates_in($rates), Estimates::RATES) as $k => $v) {
             $s['est_' . $k] = $v;
         }
         $s['cover_style'] = isset(Cover::STYLES[$in['cover_style'] ?? '']) ? $in['cover_style'] : 'slant';
