@@ -26,6 +26,8 @@ final class Settings
             'spec_cols' => 2, 'spec_style' => 'divider', 'spec_size' => 'small',
             'doc_title' => 'Οικονομική προσφορά', 'intro' => '', 'footer' => '',
             'payment' => '', 'terms' => '<p>Η προσφορά ισχύει έως την ημερομηνία που αναγράφεται και για τις ποσότητες που περιλαμβάνει.</p>',
+            'est_title' => 'Εκτίμηση κόστους', 'est_min_cost' => 0, 'est_min_minutes' => 30, 'est_rate' => 0, 'est_step_minutes' => 5,
+            'est_terms' => 'Το παρόν αποτελεί πρώτη εκτίμηση κόστους. Αν κατά την εκτέλεση χρειαστούν πρόσθετες εργασίες, θα ενημερωθείτε πριν από οποιαδήποτε επιπλέον χρέωση.',
             'mail_subject' => 'Προσφορά {number} – {company}',
             'mail_body' => "Αγαπητέ/ή {customer},\n\nσας αποστέλλουμε συνημμένη την προσφορά {number}, συνολικής αξίας {total}.\nΗ προσφορά ισχύει έως {valid_until}.\n\nΕίμαστε στη διάθεσή σας για οποιαδήποτε διευκρίνιση.\n\n{company}",
         ];
@@ -53,7 +55,7 @@ final class Settings
     {
         $s = self::all();
         $text = static fn(string $k): string => sanitize_text_field((string) ($in[$k] ?? ''));
-        foreach (['company', 'activity', 'vat_no', 'phone', 'website', 'doc_title', 'footer', 'mail_subject'] as $k) {
+        foreach (['company', 'activity', 'vat_no', 'phone', 'website', 'doc_title', 'footer', 'mail_subject', 'est_title'] as $k) {
             $s[$k] = $text($k);
         }
         $s['email'] = sanitize_email((string) ($in['email'] ?? ''));
@@ -63,8 +65,11 @@ final class Settings
         }
         $s['mail_from'] = sanitize_email($from);
         $s['mail_from_name'] = self::plain_name($text('mail_from_name'));
+        foreach (Plans::rates_in(['min_cost' => $in['est_min_cost'] ?? 0, 'min_minutes' => $in['est_min_minutes'] ?? 30, 'rate' => $in['est_rate'] ?? 0, 'step_minutes' => $in['est_step_minutes'] ?? 5]) as $k => $v) {
+            $s['est_' . $k] = $v;
+        }
         $s['cover_style'] = isset(Cover::STYLES[$in['cover_style'] ?? '']) ? $in['cover_style'] : 'slant';
-        foreach (['address', 'mail_body'] as $k) {
+        foreach (['address', 'mail_body', 'est_terms'] as $k) {
             $s[$k] = sanitize_textarea_field((string) ($in[$k] ?? ''));
         }
         foreach (['intro', 'payment', 'terms'] as $k) {

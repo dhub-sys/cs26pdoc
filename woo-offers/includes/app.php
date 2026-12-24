@@ -88,6 +88,10 @@ final class App
             $p = Packages::find((int) self::param('id'));
             $p ? self::output(PackagePdf::report($p), PackagePdf::filename($p), self::param('dl') === '1') : wp_die('Το πακέτο δεν βρέθηκε.', '', 404);
         }
+        if ($action === 'estimate_pdf') {
+            $e = Estimates::find((int) self::param('id'));
+            $e ? self::output(EstimatePdf::report($e), EstimatePdf::filename($e), self::param('dl') === '1') : wp_die('Η εκτίμηση δεν βρέθηκε.', '', 404);
+        }
         self::page($user);
     }
 
@@ -205,6 +209,19 @@ final class App
                     }
                     self::mail_pdf($in, 'Πακέτο ' . $p['number'], 'Paketo-' . (trim(preg_replace('/[^A-Za-z0-9._-]+/', '-', $p['number']), '-') ?: $p['id']), static fn() => PackagePdf::report($p));
                     Packages::mark_sent($p['id']);
+                    self::json(['ok' => true]);
+                case 'estimate_save':
+                    self::json(['url' => self::url(['v' => 'estimate', 'id' => Estimates::save(Estimates::sanitize($in))])]);
+                case 'estimate_delete':
+                    Estimates::delete(absint($in['id'] ?? 0));
+                    self::json(['url' => self::url(['v' => 'estimates'])]);
+                case 'estimate_send':
+                    $e = Estimates::find(absint($in['id'] ?? 0));
+                    if (!$e) {
+                        throw new \RuntimeException('Η εκτίμηση δεν βρέθηκε.');
+                    }
+                    self::mail_pdf($in, 'Εκτίμηση ' . $e['number'], 'Ektimisi-' . (trim(preg_replace('/[^A-Za-z0-9._-]+/', '-', $e['number']), '-') ?: $e['id']), static fn() => EstimatePdf::report($e));
+                    Estimates::mark_sent($e['id']);
                     self::json(['ok' => true]);
                 case 'entry_save':
                     self::work(Packages::save_entry($in));
@@ -326,6 +343,17 @@ final class App
             // Plans that are switched off stay visible only where they are in use.
             $data['plans'] = array_filter(Plans::all(), static fn($x) => $x['active'] || $x['id'] === $p['plan_id']);
             $data['nav'] = 'packages';
+        } elseif ($v === 'estimate') {
+            $id = (int) self::param('id');
+            $data['estimate'] = $id ? Estimates::find($id) : Estimates::blank(Packages::find((int) self::param('package')));
+            if (!$data['estimate']) {
+                self::go(['v' => 'estimates']);
+            }
+            $data['sources'] = Packages::sources($data['estimate']['package_id']);
+            $data['nav'] = 'estimates';
+        } elseif ($v === 'estimates') {
+            $data['filter'] = ['q' => self::param('q'), 'status' => self::param('status'), 'page' => (int) self::param('p')];
+            $data['list'] = Estimates::query($data['filter']);
         } elseif ($v === 'plan') {
             $id = (int) self::param('id');
             $data['plan'] = $id ? Plans::find($id) : Plans::blank();

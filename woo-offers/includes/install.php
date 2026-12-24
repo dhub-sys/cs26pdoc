@@ -10,6 +10,7 @@ final class Install
 
     public static function plans(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_plans'; }
     public static function packages(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_packages'; }
+    public static function estimates(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_estimates'; }
     public static function entries(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_entries'; }
 
     public static function maybe(): void
@@ -87,6 +88,24 @@ final class Install
   created_at datetime NOT NULL,
   PRIMARY KEY  (id),
   KEY package_id (package_id)
+) $c;");
+        dbDelta('CREATE TABLE ' . self::estimates() . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  number varchar(60) NOT NULL,
+  customer varchar(191) NOT NULL DEFAULT '',
+  title varchar(191) NOT NULL DEFAULT '',
+  status varchar(12) NOT NULL DEFAULT 'draft',
+  estimate_date date NOT NULL,
+  net decimal(14,2) NOT NULL DEFAULT 0,
+  gross decimal(14,2) NOT NULL DEFAULT 0,
+  data longtext NOT NULL,
+  created_by bigint(20) unsigned NOT NULL DEFAULT 0,
+  created_at datetime NOT NULL,
+  updated_at datetime NOT NULL,
+  sent_at datetime NULL,
+  PRIMARY KEY  (id),
+  UNIQUE KEY number (number),
+  KEY estimate_date (estimate_date)
 ) $c;");
         // One small table for OTP steps, sessions and failed-attempt counters.
         dbDelta('CREATE TABLE ' . self::auth() . " (

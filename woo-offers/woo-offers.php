@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Woo Offers – Προσφορές PDF
  * Description: Δημιουργία προσφορών σε PDF από τα προϊόντα του WooCommerce, σε δική της εφαρμογή με σύνδεση OTP, Turnstile και honeypot.
- * Version: 1.2.0
+ * Version: 1.3.0
  * Requires at least: 6.2
  * Requires PHP: 8.0
  * Requires Plugins: woocommerce
@@ -14,8 +14,8 @@ namespace WooOffers;
 
 defined('ABSPATH') || exit;
 
-const VERSION = '1.2.0';
-const DB_VERSION = '3';
+const VERSION = '1.3.0';
+const DB_VERSION = '4';
 define('WOO_OFFERS_FILE', __FILE__);
 define('WOO_OFFERS_DIR', plugin_dir_path(__FILE__));
 

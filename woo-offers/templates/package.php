@@ -11,7 +11,7 @@ $terms = array_intersect_key($p, array_flip(Packages::TERMS)) + ['hourly' => $id
 <script>window.WO.pack=<?php echo wp_json_encode(['id' => $id, 'terms' => $terms, 'mail' => $mail, 'today' => wp_date('Y-m-d')], JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE); ?>;</script>
 <form id="wo-package" autocomplete="off">
 <header class="wo-head is-sticky"><div><h1><?php echo $id ? 'Πακέτο ' . esc_html($p['number']) : 'Νέο πακέτο'; ?></h1><p id="wo-dirty"><?php echo $id ? esc_html($c['name'] . ' · ' . ($p['title'] ?: $p['plan_name'])) : 'Επιλέξτε πλάνο και πελάτη. Οι εργασίες προστίθενται μετά την αποθήκευση.'; ?></p></div>
-<div class="wo-actions"><?php if ($id): ?><button type="button" class="wo-btn" data-pack="pdf">Λήψη PDF</button><button type="button" class="wo-btn" data-pack="mail">Αποστολή με email</button><?php endif; ?><button type="submit" class="wo-btn is-primary">Αποθήκευση</button></div></header>
+<div class="wo-actions"><?php if ($id): ?><button type="button" class="wo-btn" data-pack="pdf">Λήψη PDF</button><button type="button" class="wo-btn" data-pack="mail">Αποστολή με email</button><a class="wo-btn" href="<?php echo esc_url(App::url(['v' => 'estimate', 'package' => $id])); ?>">Εκτίμηση εκτός πακέτου</a><?php endif; ?><button type="submit" class="wo-btn is-primary">Αποθήκευση</button></div></header>
 <?php if ($id): ?><div id="wo-work"><?php require __DIR__ . '/_work.php'; ?></div><?php endif; ?>
 <?php if (!$plans): ?><section class="wo-card"><p>Χρειάζεται πρώτα ένα πλάνο. <a href="<?php echo esc_url(App::url(['v' => 'plan'])); ?>">Δημιουργία πλάνου</a></p></section><?php endif; ?>
 <section class="wo-card"><h2>Στοιχεία πακέτου</h2><div class="wo-grid">

@@ -13,11 +13,16 @@ $money = 'type="number" min="0" step="0.01" inputmode="decimal"';
 <?php $in('hours', 'Ώρες πακέτου', $p['minutes'] ? round($p['minutes'] / 60, 2) : 10, 'type="number" min="0" step="0.25" inputmode="decimal"', 'prepaid');
 $in('cost', 'Τιμή προ ΦΠΑ', $p['cost'], $money, 'prepaid subscription');
 $in('months', 'Διάρκεια σε μήνες', $p['months'], 'type="number" min="1" max="120"', 'subscription');
-$in('rate', 'Τιμή προ ΦΠΑ', $p['rate'], $money, 'ongoing fixed', 'Ανά ώρα στο Ongoing. Στη σταθερή τιμή είναι η προτεινόμενη για κάθε εργασία.');
-$in('min_minutes', 'Ελάχιστη χρέωση (λεπτά)', $p['min_minutes'], 'type="number" min="1" max="1440"', 'prepaid ongoing');
-$in('step_minutes', 'Βήμα χρέωσης (λεπτά)', $p['step_minutes'], 'type="number" min="1" max="1440"', 'prepaid ongoing', 'Μετά την ελάχιστη χρέωση ο χρόνος στρογγυλεύει προς τα πάνω σε αυτό το βήμα.'); ?></div>
+$in('price', 'Προτεινόμενη τιμή εργασίας προ ΦΠΑ', $p['mode'] === 'fixed' ? $p['rate'] : 0, $money, 'fixed'); ?></div>
 <label class="wo-field"><span>Περιγραφή (εμφανίζεται στο PDF)</span><textarea name="description" rows="4" placeholder="Αν μείνει κενό, γράφονται αυτόματα οι όροι του πλάνου."><?php echo esc_textarea($p['description']); ?></textarea></label>
 <div class="wo-checks"><label class="wo-check"><input type="checkbox" name="active" value="1"<?php checked($p['active'], 1); ?>><span>Διαθέσιμο για νέα πακέτα</span></label></div></section>
+<section class="wo-card" data-modes="prepaid ongoing subscription"><h2>Κανόνες χρέωσης (προ ΦΠΑ)</h2>
+<p class="wo-hint" data-modes="ongoing">Κάθε εργασία χρεώνεται με την ελάχιστη χρέωση και, αν ξεπεράσει τον χρόνο της, με το κόστος ανά ώρα στο βήμα που ορίζεις.</p>
+<p class="wo-hint" data-modes="prepaid">Ο χρόνος και το βήμα ισχύουν και για τις ώρες που αφαιρούνται από το πακέτο. Τα δύο κόστη ισχύουν για αιτήματα <b>εκτός</b> πακέτου και περνούν στις εκτιμήσεις κόστους.</p>
+<p class="wo-hint" data-modes="subscription">Ισχύουν για αιτήματα <b>εκτός</b> συνδρομής και περνούν στις εκτιμήσεις κόστους.</p>
+<div class="wo-grid"><?php $rate = $p['mode'] === 'fixed' ? 0 : $p['rate'];
+$in('min_cost', 'Κόστος ελάχιστης χρέωσης (€)', $p['min_cost'], $money, '', 'Με 0 υπολογίζεται από το κόστος ανά ώρα.'); $in('min_minutes', 'Χρόνος ελάχιστης χρέωσης (λεπτά)', $p['min_minutes'], 'type="number" min="1" max="1440"');
+$in('rate', 'Κόστος ανά ώρα (€)', $rate, $money, '', 'Μετά τον χρόνο της ελάχιστης χρέωσης.'); $in('step_minutes', 'Βήμα χρέωσης (λεπτά)', $p['step_minutes'], 'type="number" min="1" max="1440"', '', 'Ο χρόνος στρογγυλεύει προς τα πάνω σε αυτό το βήμα.'); ?></div></section>
 <section class="wo-card"><h2>Τίτλοι στο PDF</h2><p class="wo-hint">Όποιος μείνει κενός παίρνει τον προεπιλεγμένο.</p><div class="wo-grid"><?php
 $in('pdf_title', 'Τίτλος εγγράφου', $p['pdf_title'], 'placeholder="Αναλυτικό δελτίο εργασιών" maxlength="191"'); $in('section_title', 'Τίτλος πληροφοριών', $p['section_title'], 'placeholder="Πληροφορίες πλάνου" maxlength="191"'); $in('work_title', 'Τίτλος εργασιών', $p['work_title'], 'placeholder="Εργασίες" maxlength="191"'); ?></div></section>
 </form>

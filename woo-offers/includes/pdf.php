@@ -91,6 +91,14 @@ class Pdf
     }
 
     /** A small JPEG/PNG of a product photo; other formats and very large originals are converted once and cached. */
+    /** Line icon in the main colour. */
+    protected function icon(string $shapes, float $mm): string
+    {
+        $key = 'wo' . (++$this->images);
+        $this->pdf->imageVars[$key] = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g fill="none" stroke="' . $this->s['accent'] . '" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' . $shapes . '</g></svg>';
+        return '<img src="var:' . $key . '" style="width:' . $mm . 'mm;height:' . $mm . 'mm">';
+    }
+
     private static function photo(int $id): string
     {
         $file = $id ? (string) get_attached_file($id) : '';

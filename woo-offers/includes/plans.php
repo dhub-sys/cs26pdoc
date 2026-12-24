@@ -19,7 +19,7 @@ final class Plans
 
     public static function blank(): array
     {
-        return ['id' => 0, 'name' => '', 'mode' => 'prepaid', 'active' => 1, 'rate' => 0.0, 'minutes' => 600, 'cost' => 0.0, 'months' => 12, 'min_minutes' => 30, 'step_minutes' => 5,
+        return ['id' => 0, 'name' => '', 'mode' => 'prepaid', 'active' => 1, 'rate' => 0.0, 'min_cost' => 0.0, 'minutes' => 600, 'cost' => 0.0, 'months' => 12, 'min_minutes' => 30, 'step_minutes' => 5,
             'description' => '', 'pdf_title' => '', 'section_title' => '', 'work_title' => ''];
     }
 
@@ -27,20 +27,38 @@ final class Plans
     {
         $mode = isset(self::MODES[is_string($in['mode'] ?? null) ? $in['mode'] : '']) ? $in['mode'] : 'prepaid';
         $p = ['id' => absint($in['id'] ?? 0), 'name' => self::text($in['name'] ?? ''), 'mode' => $mode, 'active' => empty($in['active']) ? 0 : 1,
-            'rate' => self::amount($in['rate'] ?? 0), 'minutes' => (int) round(self::amount($in['hours'] ?? 0, 100000) * 60), 'cost' => self::amount($in['cost'] ?? 0),
-            'months' => (int) Offer::clamp($in['months'] ?? 1, 1, 120), 'min_minutes' => (int) Offer::clamp($in['min_minutes'] ?? 30, 1, 1440), 'step_minutes' => (int) Offer::clamp($in['step_minutes'] ?? 5, 1, 1440),
-            'description' => self::long($in['description'] ?? ''), 'pdf_title' => self::text($in['pdf_title'] ?? ''), 'section_title' => self::text($in['section_title'] ?? ''), 'work_title' => self::text($in['work_title'] ?? '')];
+            'minutes' => (int) round(self::amount($in['hours'] ?? 0, 100000) * 60), 'cost' => self::amount($in['cost'] ?? 0),
+            'months' => (int) Offer::clamp($in['months'] ?? 1, 1, 120),
+            'description' => self::long($in['description'] ?? ''), 'pdf_title' => self::text($in['pdf_title'] ?? ''), 'section_title' => self::text($in['section_title'] ?? ''), 'work_title' => self::text($in['work_title'] ?? '')] + self::rates_in($in);
         // Only what the kind of charge uses is kept.
         if ($mode !== 'prepaid') {
             $p['minutes'] = 0;
         }
         if ($mode === 'ongoing' || $mode === 'fixed') {
             $p['cost'] = 0.0;
-        } else {
-            $p['rate'] = 0.0;
+        }
+        if ($mode === 'fixed') {
+            $p['rate'] = self::amount($in['price'] ?? 0);
+            $p['min_cost'] = 0.0;
         }
         return $p;
     }
+
+    /** The four charging rules: cost and minutes of the minimum charge, price per hour after it, step. */
+    public static function rates_in(array $in): array
+    {
+        return ['min_cost' => self::amount($in['min_cost'] ?? 0), 'min_minutes' => (int) Offer::clamp($in['min_minutes'] ?? 30, 1, 1440), 'rate' => self::amount($in['rate'] ?? 0), 'step_minutes' => (int) Offer::clamp($in['step_minutes'] ?? 5, 1, 1440)];
+    }
+
+    public static function rates(array $p): string
+    {
+        $hour = Offer::money($p['rate']) . '/ώρα';
+        return $p['min_cost'] > 0 ? 'ελάχιστη χρέωση ' . Offer::money($p['min_cost']) . ' έως ' . $p['min_minutes'] . '′' . ($p['rate'] > 0 ? ', μετά ' . $hour . ' με βήμα ' . $p['step_minutes'] . '′' : '')
+            : $hour . ', ελάχιστη χρέωση ' . $p['min_minutes'] . '′, βήμα ' . $p['step_minutes'] . '′';
+    }
+
+    /** What work outside a prepaid package or subscription costs, if the plan says so. */
+    public static function outside(array $p): string { return in_array($p['mode'], ['prepaid', 'subscription'], true) && $p['rate'] > 0 ? self::rates($p) : ''; }
 
     /** Price per hour. Not rounded for prepaid hours, so that using all of them uses exactly the amount paid. */
     public static function hourly(array $p): float
@@ -52,15 +70,16 @@ final class Plans
     public static function terms(array $p): string
     {
         $steps = 'ελάχιστη χρέωση ' . $p['min_minutes'] . '′, βήμα ' . $p['step_minutes'] . '′';
+        $out = self::outside($p) !== '' ? ' · εκτός πακέτου: ' . self::rates($p) : '';
         switch ($p['mode']) {
             case 'subscription':
-                return $p['months'] . ($p['months'] === 1 ? ' μήνας' : ' μήνες') . ' · ' . Offer::money($p['cost']);
+                return $p['months'] . ($p['months'] === 1 ? ' μήνας' : ' μήνες') . ' · ' . Offer::money($p['cost']) . $out;
             case 'fixed':
                 return $p['rate'] > 0 ? 'προτεινόμενη τιμή ' . Offer::money($p['rate']) : 'τιμή ανά εργασία';
             case 'ongoing':
-                return Offer::money($p['rate']) . '/ώρα · ' . $steps;
+                return self::rates($p);
         }
-        return Offer::num($p['minutes'] / 60) . ' ώρες · ' . Offer::money($p['cost']) . ' (' . Offer::money(self::hourly($p)) . '/ώρα) · ' . $steps;
+        return Offer::num($p['minutes'] / 60) . ' ώρες · ' . Offer::money($p['cost']) . ' (' . Offer::money(self::hourly($p)) . '/ώρα) · ' . $steps . $out;
     }
 
     private static function row(array $r): array
@@ -94,6 +113,9 @@ final class Plans
         }
         if ($p['mode'] === 'ongoing' && $p['rate'] <= 0) {
             throw new \RuntimeException('Συμπληρώστε την τιμή ανά ώρα.');
+        }
+        if ($p['mode'] !== 'fixed' && $p['min_cost'] > 0 && $p['rate'] <= 0) {
+            throw new \RuntimeException('Μαζί με το κόστος ελάχιστης χρέωσης συμπληρώστε και το κόστος ανά ώρα.');
         }
         $data = $p;
         unset($data['id'], $data['name'], $data['active']);

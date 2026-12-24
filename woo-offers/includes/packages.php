@@ -8,7 +8,7 @@ final class Packages
 {
     const STATUSES = ['active' => 'Ενεργό', 'completed' => 'Ολοκληρωμένο'];
     /** Copied from the plan when the package is made; later changes of the plan do not touch it. */
-    const TERMS = ['mode', 'rate', 'minutes', 'cost', 'months', 'min_minutes', 'step_minutes'];
+    const TERMS = ['mode', 'rate', 'min_cost', 'minutes', 'cost', 'months', 'min_minutes', 'step_minutes'];
 
     public static function blank(): array
     {
@@ -22,17 +22,22 @@ final class Packages
     public static function sanitize(array $in): array
     {
         $c = (array) ($in['customer'] ?? []);
-        $date = is_string($in['start_date'] ?? null) ? $in['start_date'] : '';
         return ['id' => absint($in['id'] ?? 0), 'number' => Plans::text($in['number'] ?? '', 60), 'plan_id' => absint($in['plan_id'] ?? 0),
-            'status' => ($in['status'] ?? '') === 'completed' ? 'completed' : 'active', 'start_date' => self::date($date) ?: wp_date('Y-m-d'),
+            'status' => ($in['status'] ?? '') === 'completed' ? 'completed' : 'active', 'start_date' => self::date($in['start_date'] ?? '') ?: wp_date('Y-m-d'),
             'title' => Plans::text($in['title'] ?? ''), 'description' => Plans::long($in['description'] ?? ''), 'covers' => Plans::text($in['covers'] ?? '', 500),
-            'customer' => ['name' => Plans::text($c['name'] ?? ''), 'vat_no' => Plans::text($c['vat_no'] ?? '', 40), 'contact' => Plans::text($c['contact'] ?? ''),
-                'address' => Plans::text($c['address'] ?? ''), 'phone' => Plans::text($c['phone'] ?? '', 60), 'email' => sanitize_email(is_string($c['email'] ?? null) ? $c['email'] : '')],
+            'customer' => self::customer($c),
             'vat_rate' => Plans::amount($in['vat_rate'] ?? 0, 100), 'cover' => empty($in['cover']) ? 0 : 1, 'notes' => Plans::long($in['notes'] ?? '')];
     }
 
-    private static function date(string $v): string
+    public static function customer(array $c): array
     {
+        return ['name' => Plans::text($c['name'] ?? ''), 'vat_no' => Plans::text($c['vat_no'] ?? '', 40), 'contact' => Plans::text($c['contact'] ?? ''),
+            'address' => Plans::text($c['address'] ?? ''), 'phone' => Plans::text($c['phone'] ?? '', 60), 'email' => sanitize_email(is_string($c['email'] ?? null) ? $c['email'] : '')];
+    }
+
+    public static function date($v): string
+    {
+        $v = is_string($v) ? $v : '';
         $d = \DateTime::createFromFormat('!Y-m-d', $v);
         return $d && $d->format('Y-m-d') === $v ? $v : '';
     }
@@ -50,10 +55,17 @@ final class Packages
         if ($minutes < 1) {
             throw new \RuntimeException('Συμπληρώστε τη διάρκεια σε λεπτά.');
         }
-        $min = max(1, (int) $p['min_minutes']);
-        $step = max(1, (int) $p['step_minutes']);
+        // Prepaid time is worth what was paid for it; its own rates are for work outside the package.
+        return array_merge([$minutes], self::price($minutes, $p['mode'] === 'prepaid' ? ['rate' => Plans::hourly($p), 'min_cost' => 0] + $p : $p));
+    }
+
+    /** Minimum charge, then steps of the hourly price. @return array{0:int,1:float} charged minutes, cost */
+    public static function price(int $minutes, array $r): array
+    {
+        $min = max(1, (int) $r['min_minutes']);
+        $step = max(1, (int) $r['step_minutes']);
         $billable = $minutes <= $min ? $min : $min + (int) ceil(($minutes - $min) / $step) * $step;
-        return [$minutes, $billable, round($billable / 60 * Plans::hourly($p), 2)];
+        return [$billable, round($r['min_cost'] > 0 ? $r['min_cost'] + ($billable - $min) / 60 * $r['rate'] : $billable / 60 * $r['rate'], 2)];
     }
 
     public static function summary(array $p, array $entries): array
@@ -81,12 +93,14 @@ final class Packages
         return sprintf('%04d-%02d-%02d', $y, $m, min($d, (int) date('t', mktime(0, 0, 0, $m, 1, $y))));
     }
 
-    public static function next_number(): string
+    public static function next_number(): string { return self::next(Install::packages(), 'ΠΑΚ-'); }
+
+    public static function next(string $table, string $prefix): string
     {
         global $wpdb;
-        $prefix = 'ΠΑΚ-' . wp_date('Y') . '-';
+        $prefix .= wp_date('Y') . '-';
         $last = 0;
-        foreach ($wpdb->get_col($wpdb->prepare('SELECT number FROM ' . Install::packages() . ' WHERE number LIKE %s', $wpdb->esc_like($prefix) . '%')) as $n) {
+        foreach ($wpdb->get_col($wpdb->prepare("SELECT number FROM $table WHERE number LIKE %s", $wpdb->esc_like($prefix) . '%')) as $n) {
             $last = max($last, (int) mb_substr($n, mb_strlen($prefix)));
         }
         return $prefix . str_pad((string) ($last + 1), 3, '0', STR_PAD_LEFT);
@@ -112,8 +126,6 @@ final class Packages
 
     public static function save(array $p): int
     {
-        global $wpdb;
-        $table = Install::packages();
         if ($p['customer']['name'] === '') {
             throw new \RuntimeException('Συμπληρώστε το όνομα ή την επωνυμία του πελάτη.');
         }
@@ -137,34 +149,42 @@ final class Packages
                 $p['description'] = $plan['description'];
             }
         }
-        $auto = $p['number'] === '' || (!$old && $p['number'] === self::next_number());
-        if ($p['number'] === '') {
-            $p['number'] = self::next_number();
-        }
         $data = $p;
         unset($data['id'], $data['number'], $data['plan_id'], $data['status'], $data['title'], $data['start_date']);
         $row = ['number' => $p['number'], 'plan_id' => $p['plan_id'], 'customer' => $p['customer']['name'], 'title' => $p['title'], 'status' => $p['status'], 'start_date' => $p['start_date'],
-            'mode' => $p['mode'], 'cost' => $p['cost'], 'minutes' => $p['minutes'], 'data' => wp_json_encode($data, JSON_UNESCAPED_UNICODE), 'updated_at' => current_time('mysql')];
-        $taken = static fn(string $n): bool => (bool) $wpdb->get_var($wpdb->prepare("SELECT id FROM $table WHERE number=%s AND id<>%d", $n, $p['id']));
-        if ($taken($row['number'])) {
-            throw new \RuntimeException('Υπάρχει ήδη πακέτο με αριθμό ' . $row['number'] . '.');
+            'mode' => $p['mode'], 'cost' => $p['cost'], 'minutes' => $p['minutes'], 'data' => wp_json_encode($data, JSON_UNESCAPED_UNICODE)];
+        return self::store(Install::packages(), $row, $p['id'], [self::class, 'next_number'], 'πακέτο');
+    }
+
+    /** Inserts or updates a numbered record. A suggested number that was taken meanwhile gives way to the next one. */
+    public static function store(string $table, array $row, int $id, callable $next, string $what): int
+    {
+        global $wpdb;
+        $auto = $row['number'] === '' || (!$id && $row['number'] === $next());
+        if ($row['number'] === '') {
+            $row['number'] = $next();
         }
-        if ($old) {
-            $ok = $wpdb->update($table, $row, ['id' => $p['id']]) !== false;
+        $row['updated_at'] = current_time('mysql');
+        $taken = static fn(string $n): bool => (bool) $wpdb->get_var($wpdb->prepare("SELECT id FROM $table WHERE number=%s AND id<>%d", $n, $id));
+        if ($taken($row['number'])) {
+            throw new \RuntimeException('Υπάρχει ήδη ' . $what . ' με αριθμό ' . $row['number'] . '.');
+        }
+        if ($id) {
+            $ok = $wpdb->update($table, $row, ['id' => $id]) !== false;
         } else {
             $row += ['created_by' => get_current_user_id(), 'created_at' => $row['updated_at']];
             $wpdb->suppress_errors();
             $ok = $wpdb->insert($table, $row);
             for ($try = 0; !$ok && $auto && $try < 5 && $taken($row['number']); $try++) {
-                $row['number'] = self::next_number();
+                $row['number'] = $next();
                 $ok = $wpdb->insert($table, $row);
             }
             $wpdb->suppress_errors(false);
         }
         if (!$ok) {
-            throw new \RuntimeException('Το πακέτο δεν αποθηκεύτηκε. Δοκιμάστε ξανά.');
+            throw new \RuntimeException('Η αποθήκευση δεν ολοκληρώθηκε. Δοκιμάστε ξανά.');
         }
-        return $p['id'] ?: (int) $wpdb->insert_id;
+        return $id ?: (int) $wpdb->insert_id;
     }
 
     public static function delete(int $id): void
@@ -196,7 +216,7 @@ final class Packages
             throw new \RuntimeException('Το πακέτο δεν υπάρχει πλέον.');
         }
         $title = Plans::text($in['title'] ?? '');
-        $date = self::date(is_string($in['work_date'] ?? null) ? $in['work_date'] : '');
+        $date = self::date($in['work_date'] ?? '');
         if ($title === '' || $date === '') {
             throw new \RuntimeException('Συμπληρώστε ημερομηνία και αίτημα / εργασία.');
         }
@@ -261,6 +281,18 @@ final class Packages
         $rows = $wpdb->get_results($wpdb->prepare("SELECT p.*, COALESCE(e.used,0) used, $net net FROM $from WHERE $where ORDER BY p.start_date DESC, p.id DESC LIMIT %d OFFSET %d", array_merge($args, [$per, ($page - 1) * $per])), ARRAY_A);
         $rows = array_map(static fn($r) => self::row($r) + ['used' => (int) $r['used'], 'net' => (float) $r['net']], $rows);
         return compact('rows', 'stats', 'total', 'page', 'pages');
+    }
+
+    /** Active packages, and $keep, with what an estimate takes from them. */
+    public static function sources(int $keep): array
+    {
+        global $wpdb;
+        $plans = array_column(Plans::all(), null, 'id');
+        $out = [];
+        foreach ($wpdb->get_results($wpdb->prepare('SELECT * FROM ' . Install::packages() . " WHERE status='active' OR id=%d ORDER BY customer, id DESC LIMIT 1000", $keep), ARRAY_A) as $r) {
+            $out[(int) $r['id']] = Estimates::from_package(self::row($r), $plans[(int) $r['plan_id']] ?? []);
+        }
+        return $out;
     }
 
     public static function years(): array
