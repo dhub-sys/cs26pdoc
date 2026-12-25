@@ -27,7 +27,7 @@
   function api(action, body, raw) {
     var form = body instanceof FormData, headers = { 'X-WO-Token': WO.token };
     if (!form) headers['Content-Type'] = 'application/json';
-    return fetch(link('a=' + action), { method: 'POST', credentials: 'same-origin', headers: headers, body: form ? body : JSON.stringify(body || {}) }).then(function (r) {
+    return fetch(link('a=' + action), { method: 'POST', credentials: 'same-origin', keepalive: action === 'note_save', headers: headers, body: form ? body : JSON.stringify(body || {}) }).then(function (r) {
       if (raw && r.ok) return r.blob();
       return r.json().catch(function () { throw new Error('Ο διακομιστής δεν απάντησε σωστά. Δοκιμάστε ξανά.'); }).then(function (d) { if (!r.ok) throw new Error(d.error || 'Σφάλμα.'); return d; });
     });

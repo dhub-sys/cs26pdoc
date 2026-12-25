@@ -76,8 +76,7 @@ final class Desk
             case 'tasks_range':
                 self::range($in);
             case 'note_save':
-                Notes::save($in);
-                break;
+                App::json(['ok' => true, 'id' => Notes::save($in)]);
             case 'note_delete':
                 Notes::delete($id);
                 break;
@@ -129,7 +128,7 @@ final class Desk
         // The page of today also lists what was left behind.
         $late = empty($in['late']) ? [] : array_values(array_filter(Tasks::query(['open' => 1, 'from' => '1970-01-01', 'to' => Services::plus(-1), 'who' => $who === 'none' ? 'none' : absint($who)]), static fn($t) => $t['late']));
         $short = static fn(array $list): array => array_map(static fn($t) => array_intersect_key($t, $keep), $list);
-        App::json(['tasks' => $short($tasks), 'late' => $short($late), 'notes' => $who === 'none' ? [] : Notes::between($from, $to, absint($who)),
+        App::json(['tasks' => $short($tasks), 'late' => $short($late), 'notes' => Notes::between($from, $to),
             'expiries' => empty($in['expiries']) ? [] : array_map(static fn($s) => ['day' => $s['expiry_date'], 'title' => Services::title($s), 'client' => $s['client'], 'url' => App::url(['v' => 'client', 'id' => $s['client_id']])], Services::query(['status' => 'active', 'from' => $from, 'to' => $to]))]);
     }
 

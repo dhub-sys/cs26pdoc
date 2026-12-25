@@ -194,7 +194,7 @@ final class Clients
             $out[] = ['g' => 'Εργασίες', 't' => $r['title'], 'h' => Offer::dmy((string) $r['day']), 'u' => App::url(['v' => 'tasks', 'task' => $r['id']])];
         }
         foreach (Notes::search($like) as $r) {
-            $out[] = ['g' => 'Σημειώσεις', 't' => mb_strimwidth(strtok($r['body'], "\n"), 0, 70, '…'), 'h' => Offer::dmy($r['day']), 'u' => App::url(['v' => 'calendar', 'd' => $r['day']])];
+            $out[] = ['g' => 'Σημειώσεις', 't' => mb_strimwidth(strtok($r['body'], "\n"), 0, 70, '…'), 'h' => Offer::dmy($r['day']), 'u' => App::url(['v' => 'calendar', 'd' => $r['day'], 'p' => 'notes'])];
         }
         foreach (self::DOCS as $kind => [$label, $date]) {
             foreach ($wpdb->get_results($wpdb->prepare('SELECT id, number, customer, title FROM ' . self::table($kind) . " WHERE number LIKE %s OR customer LIKE %s OR title LIKE %s ORDER BY $date DESC, id DESC LIMIT 4", $like, $like, $like), ARRAY_A) as $r) {

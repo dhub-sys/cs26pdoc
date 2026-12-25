@@ -161,8 +161,8 @@
   if (cal) (function () {
     var body = $('#wo-cal-body'), who = $('#wo-cal-who'), exp = $('#wo-cal-exp'), PX = 46, HM = function (t) { return +t.slice(0, 2) * 60 + +t.slice(3); }, hm = function (m) { return ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + m % 60).slice(-2); };
     var saved = {}; try { saved = JSON.parse(localStorage.getItem('woCal')) || {}; } catch (e) {}
-    var view = saved.view || 'day', date = $('#wo-cal-date'), draft = { kind: 'note', text: '', time: '', private: false }, focus = query.has('note'), notes = [], at = /^\d{4}-\d\d-\d\d$/.test(query.get('d') || '') ? query.get('d') : WO.today, held = null, seq = 0, more = false;
-    if (query.get('d') || focus) view = 'day';
+    var view = saved.view || 'day', date = $('#wo-cal-date'), page = query.has('note') || query.get('p') === 'notes' ? 'notes' : query.get('d') ? 'hours' : saved.page || 'hours', focus = query.has('note'), pop = $('#wo-cal-pop'), spot = {}, at = /^\d{4}-\d\d-\d\d$/.test(query.get('d') || '') ? query.get('d') : WO.today, held = null, seq = 0;
+    if (query.get('d') || query.get('p') || focus) view = 'day';
     if (saved.who && $('option[value="' + CSS.escape(saved.who) + '"]', who)) who.value = saved.who;
     if (saved.exp === false) exp.checked = false;
     var bounds = function () {
@@ -176,23 +176,76 @@
       return '<button type="button" class="' + cls + '" draggable="true" data-id="' + t.id + '" style="--c:' + (u ? u.color : '#98a2b3') + (style || '') + '" title="' + esc([time, t.title, t.client, t.location, names].filter(Boolean).join(' · ')) + '">' + (time ? '<time>' + time + '</time> ' : t.day ? '' : '<time>έως</time> ') + '<b>' + esc(t.title) + '</b>' + (t.client ? ' <span>' + esc(t.client) + '</span>' : '') + '</button>';
     };
     var expiry = function (x) { return '<a class="wo-ev is-exp" href="' + esc(x.url) + '" title="Λήξη υπηρεσίας · ' + esc(x.title + ' · ' + x.client) + '"><time>λήξη</time> <b>' + esc(x.title) + '</b> <span>' + esc(x.client) + '</span></a>'; };
-    var pencil = function (n) { return '<button type="button" class="wo-ev is-note" data-goto="' + n.day + '" title="' + esc(n.body) + '">✎ ' + esc(n.body.split('\n')[0]) + '</button>'; };
-    // The page of one day: what is written down on the left, the hours on the right.
+    var pencil = function (n) { return '<button type="button" class="wo-ev is-note" data-goto-page="notes" data-goto="' + n.day + '" title="' + esc(n.body) + '">✎ ' + esc(n.body.split('\n')[0]) + '</button>'; };
+    // One day has two pages: the hours, and a ruled page to write on.
+    var face = function (u) { return '<i style="--c:' + u.color + '" title="' + esc(u.name) + '">' + esc(u.initials) + '</i>'; };
+    var row = function (t) {
+      var done = t.status === 'done', small = [t.kind === 'appointment' ? 'Ραντεβού' : '', t.client, t.location].filter(Boolean).join(' · ');
+      return '<li data-id="' + t.id + '"' + (done ? ' class="is-done"' : '') + '><button type="button" class="wo-tick" data-tick="' + (done ? 'open' : 'done') + '" aria-label="' + esc((done ? 'Άνοιγμα ξανά: ' : 'Ολοκλήρωση: ') + t.title) + '"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button><button type="button" class="wo-task-main" data-open><strong>' + esc(t.title) + '</strong>' + (small ? '<small>' + esc(small) + '</small>' : '') + '</button><span class="wo-task-tags">' + (t.priority > 1 ? '<span class="wo-status is-' + (t.priority > 2 ? 'rejected">Επείγον' : 'warn">Υψηλή') + '</span>' : '') + '</span><span class="wo-task-when' + (t.late ? ' is-late' : '') + '">' + (t.late && (t.day || t.due) !== at ? dmy(t.day || t.due) : t.day ? t.time : 'προθεσμία') + '</span><span class="wo-faces">' + (t.users.map(function (u) { return team[u] ? face(team[u]) : ''; }).join('') || '<i class="is-none" title="Χωρίς ανάθεση">?</i>') + '</span></li>';
+    };
     function drawDay(r, by, ex, grid) {
-      var face = function (u) { return '<i style="--c:' + u.color + '" title="' + esc(u.name) + '">' + esc(u.initials) + '</i>'; }, b = bounds()[0], strip = '', mine = by[at] || [], k = draft.kind;
-      var row = function (t) {
-        var done = t.status === 'done', small = [t.kind === 'appointment' ? 'Ραντεβού' : '', t.client, t.location].filter(Boolean).join(' · ');
-        return '<li data-id="' + t.id + '"' + (done ? ' class="is-done"' : '') + '><button type="button" class="wo-tick" data-tick="' + (done ? 'open' : 'done') + '" aria-label="' + esc((done ? 'Άνοιγμα ξανά: ' : 'Ολοκλήρωση: ') + t.title) + '"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button><button type="button" class="wo-task-main" data-open><strong>' + esc(t.title) + '</strong>' + (small ? '<small>' + esc(small) + '</small>' : '') + '</button><span class="wo-task-tags">' + (t.priority > 1 ? '<span class="wo-status is-' + (t.priority > 2 ? 'rejected">Επείγον' : 'warn">Υψηλή') + '</span>' : '') + '</span><span class="wo-task-when' + (t.late ? ' is-late' : '') + '">' + (t.late && (t.day || t.due) !== at ? dmy(t.day || t.due) : t.day ? t.time : 'προθεσμία') + '</span><span class="wo-faces">' + (t.users.map(function (u) { return team[u] ? face(team[u]) : ''; }).join('') || '<i class="is-none" title="Χωρίς ανάθεση">?</i>') + '</span></li>';
-      };
+      var b = bounds()[0], strip = '', own = r.notes.filter(function (x) { return x.day === at; }), mine = by[at] || [], free = mine.filter(function (t) { return !t.day || !t.time; }), late = at === WO.today ? r.late : [], num = function (n) { return n ? ' <b>' + n + '</b>' : ''; };
       for (var i = 0; i < 7; i++) { var d = plus(b, i), n = (by[d] || []).length + r.notes.filter(function (x) { return x.day === d; }).length; strip += '<button type="button" data-goto="' + d + '" data-day="' + d + '" class="' + (d === at ? 'is-active' : '') + (d === WO.today ? ' is-now' : '') + '"' + (d === at ? ' aria-current="date"' : '') + '><small>' + DAYS[wd(d)].slice(0, 3) + '</small><strong>' + +d.slice(8) + '</strong><em>' + (n || '') + '</em></button>'; }
-      notes = r.notes;
-      var own = notes.filter(function (x) { return x.day === at; }), late = at === WO.today ? r.late : [], head = function (t, n) { return '<h3>' + t + (n ? ' <b>' + n + '</b>' : '') + '</h3>'; };
-      body.innerHTML = '<div class="wo-strip">' + strip + '</div><div class="wo-dayview"><div class="wo-daypage"><form class="wo-quick"><div class="wo-seg">' + [['note', 'Σημείωση'], ['task', 'Εργασία'], ['appointment', 'Ραντεβού']].map(function (x) { return '<button type="button" data-quick="' + x[0] + '"' + (x[0] === k ? ' class="is-active"' : '') + ' aria-pressed="' + (x[0] === k) + '">' + x[1] + '</button>'; }).join('') + '</div><textarea rows="' + (k === 'note' ? 3 : 1) + '" maxlength="' + (k === 'note' ? 5000 : 191) + '" aria-label="Νέα καταγραφή" placeholder="' + { note: 'Γράψε μια σημείωση για αυτή την ημέρα…', task: 'Τι πρέπει να γίνει;', appointment: 'Με ποιον ή για τι είναι το ραντεβού;' }[k] + '">' + esc(draft.text) + '</textarea><div class="wo-quick-foot">' + (k === 'note' ? '<label class="wo-check"><input type="checkbox"' + (draft.private ? ' checked' : '') + '><span>Μόνο για μένα</span></label>' : '<label class="wo-inline">Ώρα <input type="time" step="300" value="' + draft.time + '"></label><button type="button" class="wo-btn is-small" data-quick="more">Περισσότερα πεδία</button>') + '<button type="submit" class="wo-btn is-primary">Προσθήκη</button></div></form>'
-        + head('Σημειώσεις', own.length) + (own.map(function (x) { return '<article class="wo-notecard" style="--c:' + x.who.color + '"' + (x.edit ? ' data-notecard="' + x.id + '" tabindex="0" role="button"' : '') + '><p>' + esc(x.body) + '</p><small>' + esc(x.who.name) + (x.private ? ' · μόνο για μένα' : '') + '</small></article>'; }).join('') || '<p class="wo-hint">Καμία σημείωση για αυτή την ημέρα.</p>')
-        + head('Εργασίες και ραντεβού', mine.length) + (mine.length ? '<ul class="wo-tasks">' + mine.map(row).join('') + '</ul>' : '<p class="wo-hint">Δεν υπάρχει κάτι προγραμματισμένο.</p>')
-        + (late.length ? '<div class="is-behind">' + head('Εκπρόθεσμες', late.length) + '<ul class="wo-tasks">' + late.map(row).join('') + '</ul></div>' : '') + (ex[at] ? head('Λήξεις υπηρεσιών', ex[at].length) + ex[at].map(expiry).join('') : '') + '</div><div>' + grid + '</div></div>';
-      if (focus) { focus = false; var f = $('.wo-quick textarea', body); f.focus(); f.selectionStart = f.value.length; }
+      var h = '<div class="wo-strip">' + strip + '</div><div class="wo-daybar"><div class="wo-daytabs" role="tablist">' + [['hours', 'Ωριαίο', mine.length], ['notes', 'Σημειώσεις', own.length]].map(function (x) { return '<button type="button" role="tab" data-page="' + x[0] + '" aria-selected="' + (x[0] === page) + '">' + x[1] + num(x[2]) + '</button>'; }).join('') + '</div>' + (page === 'hours' ? '<button type="button" class="wo-btn is-primary wo-plus" data-plus aria-haspopup="menu" aria-label="Νέα εργασία ή ραντεβού" title="Νέα εργασία ή ραντεβού"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>' : '<span class="wo-saved" role="status"></span>') + '</div>';
+      if (page === 'hours') h += (late.length ? '<details class="wo-behind"><summary>Εκπρόθεσμες' + num(late.length) + '</summary><ul class="wo-tasks">' + late.map(row).join('') + '</ul></details>' : '') + (free.length || ex[at] ? '<div class="wo-allday"><h3>Χωρίς ώρα</h3>' + (free.length ? '<ul class="wo-tasks">' + free.map(row).join('') + '</ul>' : '') + (ex[at] || []).map(expiry).join('') + '</div>' : '') + grid;
+      else h += '<div class="wo-paper"></div>';
+      body.innerHTML = h;
+      if (page === 'notes') { var paper = $('.wo-paper', body); own.forEach(function (n) { paper.appendChild(entry(n)); }); paper.appendChild(entry(null)); fit(); if (focus) $('.wo-entry:last-child textarea', paper).focus(); }
+      focus = false;
     }
+
+    // Notes are written on the page itself and are saved while one writes.
+    var pages = [], said = function (t, bad) { var x = $('.wo-saved', body); if (x) { x.textContent = t; x.classList.toggle('is-bad', !!bad); } };
+    var grow = function (t) { t.style.height = 'auto'; t.style.height = Math.max(34, t.scrollHeight) + 'px'; }, fit = function () { $$('.wo-paper textarea', body).forEach(grow); };
+    function entry(n) {
+      var el = document.createElement('article'), day = at; el.className = 'wo-entry'; el.style.setProperty('--c', n ? n.who.color : 'transparent');
+      if (n && !n.edit) { el.innerHTML = '<p>' + esc(n.body) + '</p><footer><span>' + esc(n.who.name) + '</span></footer>'; return el; }
+      var mine = !n || n.who.id === WO.me, st = { id: n ? n.id : 0, last: n ? n.body : '', hide: n ? n.private : 0, busy: null, timer: 0, bad: false, gone: false };
+      el.innerHTML = '<textarea rows="1" maxlength="5000" aria-label="' + (n ? 'Σημείωση' : 'Νέα σημείωση') + '" placeholder="' + (n ? '' : 'Γράψε εδώ…') + '"></textarea><footer><span></span><button type="button" data-n="task" title="Νέα εργασία από αυτή τη σημείωση">→ Εργασία</button>' + (mine ? '<button type="button" data-n="hide"></button>' : '') + '<button type="button" data-n="delete" aria-label="Διαγραφή σημείωσης" title="Διαγραφή">×</button></footer>';
+      var t = $('textarea', el), foot = $('footer', el); t.value = st.last;
+      var look = function () { el.classList.toggle('is-new', !st.id); $('span', foot).textContent = n && !mine ? n.who.name : ''; var h = $('[data-n=hide]', foot); if (h) { h.textContent = st.hide ? 'Μόνο εγώ' : 'Όλοι'; h.title = st.hide ? 'Τη βλέπεις μόνο εσύ. Πάτησε για να τη βλέπουν όλοι.' : 'Τη βλέπουν όλοι οι χειριστές. Πάτησε για να τη βλέπεις μόνο εσύ.'; h.setAttribute('aria-pressed', String(!!st.hide)); h.classList.toggle('is-on', !!st.hide); } };
+      st.dirty = function () { return !st.gone && !!t.value.trim() && t.value.trim() !== st.last; };
+      st.save = function (force) {
+        clearTimeout(st.timer);
+        if (st.busy) return st.busy.then(function () { return st.save(force); });
+        if (st.gone || !(st.dirty() || (force && st.id))) return Promise.resolve();
+        var text = t.value.trim() || st.last, first = !st.id; said('Αποθήκευση…');
+        st.busy = api('note_save', { id: st.id, day: day, body: text, private: st.hide ? 1 : 0 }).then(function (r) {
+          st.id = r.id; st.last = text; st.bad = false; st.busy = null; said('Αποθηκεύτηκε'); look();
+          if (first) { el.style.setProperty('--c', team[WO.me] ? team[WO.me].color : 'var(--p)'); t.placeholder = ''; if (el.isConnected) el.parentNode.appendChild(entry(null)); }
+        }, function (e) { st.busy = null; st.bad = true; said('Δεν αποθηκεύτηκε', true); throw e; });
+        return st.busy;
+      };
+      st.drop = function () {
+        clearTimeout(st.timer); st.gone = true;
+        return (st.busy ? st.busy.catch(function () {}) : Promise.resolve()).then(function () { return st.id ? api('note_delete', { id: st.id }) : null; }).then(function () { if (st.id) el.remove(); said('Διαγράφηκε'); }).catch(function (e) { st.gone = false; t.value = t.value.trim() ? t.value : st.last; grow(t); fail(e); });
+      };
+      t.addEventListener('input', function () { grow(t); clearTimeout(st.timer); st.timer = setTimeout(function () { st.save().catch(fail); }, 900); });
+      // Rubbing out everything and leaving takes the note away.
+      t.addEventListener('blur', function () { if (st.gone) return; if (st.id && !t.value.trim()) st.drop(); else st.save().catch(fail); });
+      foot.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      foot.addEventListener('click', function (e) {
+        var k = (e.target.closest('[data-n]') || { dataset: {} }).dataset.n;
+        if (k === 'hide') { st.hide = st.hide ? 0 : 1; look(); st.save(true).catch(function (x) { st.hide = st.hide ? 0 : 1; look(); fail(x); }); }
+        if (k === 'delete' && confirm('Να διαγραφεί η σημείωση;')) st.drop();
+        if (k === 'task') st.save().then(function () { var text = t.value.trim(), lines = text.split('\n'); if (text) openTask({ kind: 'task', title: lines[0].slice(0, 191), description: lines[0].length > 191 ? text : lines.slice(1).join('\n').trim(), day: day }); }).catch(fail);
+      });
+      look(); pages.push(st); return el;
+    }
+    // Nothing leaves the screen before it is saved.
+    var flush = function () { return Promise.all(pages.map(function (x) { return x.busy || x.dirty() ? x.save() : null; })); };
+    addEventListener('pagehide', function () { flush().catch(function () {}); });
+    addEventListener('beforeunload', function (e) { if (pages.some(function (x) { return x.dirty() && (x.bad || x.busy); })) e.preventDefault(); });
+    addEventListener('resize', fit);
+
+    // The choice between a task and an appointment, at the button or at the hour that was pressed.
+    var ask = function (x, y, d) { spot = d; pop.hidden = false; pop.style.left = Math.max(8, Math.min(x, innerWidth - pop.offsetWidth - 8)) + 'px'; pop.style.top = Math.max(8, Math.min(y, innerHeight - pop.offsetHeight - 8)) + 'px'; $('button', pop).focus({ preventScroll: true }); };
+    var unask = function () { pop.hidden = true; };
+    pop.addEventListener('click', function (e) { var b = e.target.closest('[data-kind]'); if (!b) return; unask(); openTask(Object.assign({ kind: b.dataset.kind }, spot, team[who.value] ? { users: [+who.value] } : {})); });
+    pop.addEventListener('keydown', function (e) { var a = $$('button', pop); if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); a[a[0] === document.activeElement ? 1 : 0].focus(); } });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') unask(); });
+    document.addEventListener('mousedown', function (e) { if (!pop.contains(e.target)) unask(); });
+    addEventListener('scroll', unask, true);
     function draw(r) {
       var by = {}, ex = {}, b = bounds(), d;
       r.tasks.forEach(function (t) { var k = t.day || t.due; (by[k] = by[k] || []).push(t); }); r.expiries.forEach(function (x) { (ex[x.day] = ex[x.day] || []).push(x); });
@@ -201,7 +254,7 @@
         h = '<div class="wo-month-grid"><div class="wo-dows">' + [1, 2, 3, 4, 5, 6, 0].map(function (i) { return '<span>' + (innerWidth < 761 ? DAYS[i].slice(0, 3) : DAYS[i]) + '</span>'; }).join('') + '</div><div class="wo-days">';
         for (d = b[0]; d <= b[1]; d = plus(d, 1)) {
           var all = (by[d] || []).map(function (t) { return chip(t); }).concat((ex[d] || []).map(expiry)), max = all.length > 4 ? 3 : 4, jot = r.notes.filter(function (n) { return n.day === d; });
-          h += '<div class="wo-day' + cls(d) + (d.slice(0, 7) !== at.slice(0, 7) ? ' is-out' : '') + '" data-day="' + d + '"><button type="button" class="wo-daynum" data-goto="' + d + '" title="Άνοιγμα ημέρας">' + +d.slice(8) + '</button>' + (jot.length ? '<button type="button" class="wo-jot" data-goto="' + d + '" title="' + esc(jot.map(function (n) { return n.body; }).join('\n\n')) + '" aria-label="' + jot.length + (jot.length > 1 ? ' σημειώσεις' : ' σημείωση') + '">✎ ' + jot.length + '</button>' : '') + all.slice(0, max).join('') + (all.length > max ? '<button type="button" class="wo-moreday" data-goto="' + d + '">+' + (all.length - max) + ' ακόμη</button>' : '') + '</div>';
+          h += '<div class="wo-day' + cls(d) + (d.slice(0, 7) !== at.slice(0, 7) ? ' is-out' : '') + '" data-day="' + d + '"><button type="button" class="wo-daynum" data-goto="' + d + '" title="Άνοιγμα ημέρας">' + +d.slice(8) + '</button>' + (jot.length ? '<button type="button" class="wo-jot" data-goto-page="notes" data-goto="' + d + '" title="' + esc(jot.map(function (n) { return n.body; }).join('\n\n')) + '" aria-label="' + jot.length + (jot.length > 1 ? ' σημειώσεις' : ' σημείωση') + '">✎ ' + jot.length + '</button>' : '') + all.slice(0, max).join('') + (all.length > max ? '<button type="button" class="wo-moreday" data-goto="' + d + '">+' + (all.length - max) + ' ακόμη</button>' : '') + '</div>';
         }
         h += '</div></div>';
       } else if (view === 'week' || view === 'day') {
@@ -225,47 +278,28 @@
       }
       body.innerHTML = h;
     }
-    function load() {
-      var b = bounds(), n = ++seq; try { localStorage.setItem('woCal', JSON.stringify({ view: view, who: who.value, exp: exp.checked })); } catch (e) {}
+    function load() { return flush().then(show).catch(function (e) { focus = false; fail(e); }); }
+    function show() {
+      pages = []; unask(); $('#wo-cal-new').hidden = view === 'day'; [who, exp.closest('label'), $('.wo-legend', cal)].forEach(function (x) { x.hidden = view === 'day' && page === 'notes'; });
+      var b = bounds(), n = ++seq; try { localStorage.setItem('woCal', JSON.stringify({ view: view, page: page, who: who.value, exp: exp.checked })); } catch (e) {}
       date.value = at; $('h2', cal).textContent = view === 'day' ? DAYS[wd(at)] + ' ' + dmy(at) : view === 'week' ? +b[0].slice(8) + (b[0].slice(0, 7) !== b[1].slice(0, 7) ? '/' + +b[0].slice(5, 7) : '') + ' – ' + +b[1].slice(8) + '/' + +b[1].slice(5, 7) + '/' + b[1].slice(0, 4) : MONTHS[+at.slice(5, 7) - 1] + ' ' + at.slice(0, 4);
       $$('[data-view]', cal).forEach(function (x) { x.classList.toggle('is-active', x.dataset.view === view); x.setAttribute('aria-pressed', String(x.dataset.view === view)); });
       body.classList.add('is-loading');
       return api('tasks_range', { from: b[0], to: b[1], who: who.value, expiries: exp.checked ? 1 : 0, late: view === 'day' && at === WO.today ? 1 : 0 }).then(function (r) { if (n === seq) draw(r); }).catch(fail).finally(function () { if (n === seq) body.classList.remove('is-loading'); });
     }
-    // A quick entry that was finished in the full window is no longer a draft.
-    refresh = function () { if (more) { more = false; draft.text = draft.time = ''; } return load(); };
+    refresh = load;
     var timeAt = function (col, y) { return hm(Math.max(0, Math.min(1425, Math.round((+col.dataset.lo + y / PX * 60) / 15) * 15))); };
     cal.addEventListener('click', function (e) {
-      var b = e.target.closest('button,a'); more = false;
+      var b = e.target.closest('button,a');
       if (b && b.dataset.cal) { var n = +b.dataset.cal; if (!n) at = WO.today; else if (view === 'day') at = plus(at, n); else if (view === 'week') at = plus(at, 7 * n); else at = iso(Date.UTC(+at.slice(0, 4), +at.slice(5, 7) - 1 + n, 1)); return load(); }
       if (b && b.dataset.view) { saved.view = view = b.dataset.view; return load(); }
-      if (b && b.dataset.goto) { at = b.dataset.goto; view = 'day'; return load(); }
-      if (b && b.dataset.quick) {
-        if (b.dataset.quick === 'more') { openTask(Object.assign({ kind: draft.kind, title: draft.text.trim(), day: at, time: draft.time }, team[who.value] ? { users: [+who.value] } : {})); more = true; return; }
-        draft.kind = b.dataset.quick; focus = true; return load();
-      }
-      var card = e.target.closest('[data-notecard]'); if (card) return editNote(card.dataset.notecard);
+      if (b && b.dataset.goto) { at = b.dataset.goto; page = b.dataset.gotoPage || (view === 'day' ? page : 'hours'); view = 'day'; return load(); }
+      if (b && b.dataset.page) { page = b.dataset.page; focus = page === 'notes' && innerWidth > 900; return load(); }
+      if (b && 'plus' in b.dataset) { var q = b.getBoundingClientRect(); return ask(q.right - 270, q.bottom + 6, { day: at }); }
+      if (e.target.matches('.wo-paper')) return $('.wo-entry:last-child textarea', body).focus();
       if (b && b.dataset.id) return loadTask(b.dataset.id);
       var c = !b && e.target.closest('.wo-day,.wo-daycol,.is-all [data-day]'); if (!c) return;
-      if (c.dataset.lo) { var y = e.clientY - c.getBoundingClientRect().top; openTask({ kind: 'appointment', day: c.dataset.day, time: hm(Math.floor((+c.dataset.lo + y / PX * 60) / 30) * 30) }); } else openTask({ kind: 'task', day: c.dataset.day });
-    });
-    // Quick entry of the day. What is being written survives a change of day.
-    body.addEventListener('input', function (e) { var f = e.target.closest('.wo-quick'); if (!f) return; draft.text = $('textarea', f).value; var t = $('[type=time]', f), c = $('[type=checkbox]', f); if (t) draft.time = t.value; if (c) draft.private = c.checked; });
-    body.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' && e.target.matches('.wo-quick textarea') && (e.ctrlKey || e.metaKey || (draft.kind !== 'note' && !e.shiftKey))) { e.preventDefault(); e.target.form.requestSubmit(); }
-      if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-notecard]')) { e.preventDefault(); editNote(e.target.dataset.notecard); }
-    });
-    body.addEventListener('submit', function (e) {
-      e.preventDefault(); var text = draft.text.trim(), k = draft.kind; if (!text) return $('.wo-quick textarea', body).focus();
-      busy($('.wo-quick [type=submit]', body), k === 'note' ? api('note_save', { day: at, body: text, private: draft.private ? 1 : 0 }) : api('task_save', { kind: k, title: text, day: at, time: draft.time, minutes: k === 'appointment' ? 60 : 0, users: who.value === 'none' ? [] : [team[who.value] ? +who.value : WO.me] })).then(function () { draft.text = draft.time = ''; focus = true; load(); }).catch(fail);
-    });
-    var noteBox = $('#wo-note'), noteForm = $('form', noteBox);
-    var editNote = function (id) { set(noteForm, notes.filter(function (n) { return n.id === +id; })[0]); noteBox.showModal(); };
-    noteForm.addEventListener('submit', function (e) { e.preventDefault(); busy(e.submitter, api('note_save', collect(noteForm))).then(function () { noteBox.close(); toast('Αποθηκεύτηκε.'); load(); }).catch(fail); });
-    noteBox.addEventListener('click', function (e) {
-      var b = e.target.closest('[data-note]'); if (!b) return; var f = noteForm.elements;
-      if (b.dataset.note === 'delete') { if (confirm('Να διαγραφεί η σημείωση;')) busy(b, api('note_delete', { id: +f.id.value })).then(function () { noteBox.close(); toast('Διαγράφηκε.'); load(); }).catch(fail); return; }
-      var lines = f.body.value.trim().split('\n'); noteBox.close(); openTask({ kind: 'task', title: lines[0].slice(0, 191), description: lines[0].length > 191 ? f.body.value : lines.slice(1).join('\n').trim(), day: f.day.value });
+      if (c.dataset.lo) { var y = e.clientY - c.getBoundingClientRect().top; ask(e.clientX, e.clientY, { day: c.dataset.day, time: hm(Math.min(1410, Math.floor((+c.dataset.lo + y / PX * 60) / 30) * 30)) }); } else openTask({ kind: 'task', day: c.dataset.day });
     });
     date.addEventListener('change', function () { if (date.value) { at = date.value; load(); } });
     who.addEventListener('change', load); exp.addEventListener('change', load);
@@ -364,5 +398,5 @@
 
   // Links of emails and of the creation menu open their window at once; a reload should not open it again.
   if (query.get('task')) loadTask(query.get('task')); else if (query.get('new') === 'task' || query.get('new') === 'appointment') openTask({ kind: query.get('new') });
-  if (query.get('task') || query.get('new') || query.get('note')) { query.delete('task'); query.delete('new'); query.delete('note'); window.history.replaceState(null, '', location.pathname + '?' + query + location.hash); }
+  if (query.get('task') || query.get('new') || query.get('note') || query.get('p')) { query.delete('task'); query.delete('new'); query.delete('note'); query.delete('p'); window.history.replaceState(null, '', location.pathname + '?' + query + location.hash); }
 })();

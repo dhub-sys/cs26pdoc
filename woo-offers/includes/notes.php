@@ -21,11 +21,10 @@ final class Notes
 
     private static function editable(array $r): bool { return (int) $r['user_id'] === get_current_user_id() || App::can_configure(); }
 
-    /** $who: a user id, 0 for all. */
-    public static function between(string $from, string $to, int $who = 0): array
+    public static function between(string $from, string $to): array
     {
         global $wpdb;
-        $rows = $wpdb->get_results($wpdb->prepare('SELECT * FROM ' . Install::notes() . ' WHERE day BETWEEN %s AND %s AND ' . self::seen() . ($who ? ' AND user_id=' . $who : '') . ' ORDER BY day, id LIMIT 1000', $from, $to), ARRAY_A);
+        $rows = $wpdb->get_results($wpdb->prepare('SELECT * FROM ' . Install::notes() . ' WHERE day BETWEEN %s AND %s AND ' . self::seen() . ' ORDER BY day, id LIMIT 1000', $from, $to), ARRAY_A);
         return array_map(static fn($r) => ['id' => (int) $r['id'], 'day' => $r['day'], 'body' => $r['body'], 'private' => (int) $r['private'], 'edit' => self::editable($r), 'who' => array_diff_key(Team::get((int) $r['user_id']), ['email' => 1])], $rows);
     }
 
@@ -42,7 +41,8 @@ final class Notes
         return $r;
     }
 
-    public static function save(array $in): void
+    /** Returns the id: the page saves while one writes, and has to know which note goes on. */
+    public static function save(array $in): int
     {
         global $wpdb;
         $row = ['day' => Packages::date($in['day'] ?? ''), 'body' => self::text($in['body'] ?? ''), 'private' => empty($in['private']) ? 0 : 1, 'updated_at' => current_time('mysql')];
@@ -57,6 +57,7 @@ final class Notes
         if (($id ? $wpdb->update(Install::notes(), $row, ['id' => $id]) : $wpdb->insert(Install::notes(), $row + ['user_id' => get_current_user_id(), 'created_at' => $row['updated_at']])) === false) {
             throw new \RuntimeException('Η σημείωση δεν αποθηκεύτηκε. Δοκιμάστε ξανά.');
         }
+        return $id ?: (int) $wpdb->insert_id;
     }
 
     public static function delete(int $id): void
