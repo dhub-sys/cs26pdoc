@@ -5,6 +5,8 @@ defined('ABSPATH') || exit;
 
 final class Install
 {
+    const OPERATOR = 'woo_offers_operator';
+
     public static function offers(): string { global $wpdb; return $wpdb->prefix . 'woo_offers'; }
     public static function auth(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_auth'; }
 
@@ -14,13 +16,31 @@ final class Install
     public static function contracts(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_contracts'; }
     public static function works(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_works'; }
     public static function reports(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_reports'; }
+    public static function clients(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_clients'; }
+    public static function catalog(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_catalog'; }
+    public static function services(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_services'; }
+    public static function renewals(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_renewals'; }
+    public static function reminders(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_reminders'; }
+    public static function tasks(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_tasks'; }
+    public static function assignees(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_assignees'; }
+    public static function notes(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_notes'; }
+    public static function comments(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_comments'; }
     public static function entries(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_entries'; }
 
     public static function maybe(): void
     {
+        if (get_option('woo_offers_db') === DB_VERSION) {
+            return;
+        }
+        // One request at a time does the upgrade; the others wait for it.
+        global $wpdb;
+        $wpdb->get_var("SELECT GET_LOCK('woo_offers_install', 20)");
+        wp_cache_delete('alloptions', 'options');
+        wp_cache_delete('woo_offers_db', 'options');
         if (get_option('woo_offers_db') !== DB_VERSION) {
             self::run();
         }
+        $wpdb->query("SELECT RELEASE_LOCK('woo_offers_install')");
     }
 
     public static function run(): void
@@ -30,6 +50,7 @@ final class Install
         $c = $wpdb->get_charset_collate();
         dbDelta('CREATE TABLE ' . self::offers() . " (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  client_id bigint(20) unsigned NOT NULL DEFAULT 0,
   number varchar(60) NOT NULL,
   code varchar(60) NOT NULL DEFAULT '',
   offer_date date NOT NULL,
@@ -60,6 +81,7 @@ final class Install
 ) $c;");
         dbDelta('CREATE TABLE ' . self::packages() . " (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  client_id bigint(20) unsigned NOT NULL DEFAULT 0,
   number varchar(60) NOT NULL,
   plan_id bigint(20) unsigned NOT NULL,
   customer varchar(191) NOT NULL DEFAULT '',
@@ -96,6 +118,7 @@ final class Install
 ) $c;");
         dbDelta('CREATE TABLE ' . self::estimates() . " (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  client_id bigint(20) unsigned NOT NULL DEFAULT 0,
   number varchar(60) NOT NULL,
   customer varchar(191) NOT NULL DEFAULT '',
   title varchar(191) NOT NULL DEFAULT '',
@@ -112,9 +135,9 @@ final class Install
   UNIQUE KEY number (number),
   KEY estimate_date (estimate_date)
 ) $c;");
-        // One small table for OTP steps, sessions and failed-attempt counters.
         dbDelta('CREATE TABLE ' . self::contracts() . " (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  client_id bigint(20) unsigned NOT NULL DEFAULT 0,
   number varchar(60) NOT NULL,
   customer varchar(191) NOT NULL DEFAULT '',
   title varchar(191) NOT NULL DEFAULT '',
@@ -152,6 +175,142 @@ final class Install
   PRIMARY KEY  (id),
   UNIQUE KEY contract_month (contract_id,month)
 ) $c;");
+        dbDelta('CREATE TABLE ' . self::clients() . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  name varchar(191) NOT NULL,
+  vat_no varchar(40) NOT NULL DEFAULT '',
+  contact varchar(191) NOT NULL DEFAULT '',
+  address varchar(191) NOT NULL DEFAULT '',
+  phone varchar(60) NOT NULL DEFAULT '',
+  email varchar(191) NOT NULL DEFAULT '',
+  status varchar(12) NOT NULL DEFAULT 'active',
+  notes text NOT NULL,
+  created_at datetime NOT NULL,
+  updated_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY name (name),
+  KEY vat_no (vat_no)
+) $c;");
+        dbDelta('CREATE TABLE ' . self::catalog() . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  name varchar(191) NOT NULL,
+  description text NOT NULL,
+  price decimal(14,2) NOT NULL DEFAULT 0,
+  months smallint(5) unsigned NOT NULL DEFAULT 12,
+  remind varchar(100) NOT NULL DEFAULT '',
+  active tinyint(1) NOT NULL DEFAULT 1,
+  created_at datetime NOT NULL,
+  PRIMARY KEY  (id)
+) $c;");
+        dbDelta('CREATE TABLE ' . self::services() . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  client_id bigint(20) unsigned NOT NULL,
+  catalog_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  name varchar(191) NOT NULL,
+  label varchar(191) NOT NULL DEFAULT '',
+  price decimal(14,2) NOT NULL DEFAULT 0,
+  months smallint(5) unsigned NOT NULL DEFAULT 12,
+  start_date date NULL,
+  expiry_date date NOT NULL,
+  remind varchar(100) NOT NULL DEFAULT '',
+  auto_remind tinyint(1) NOT NULL DEFAULT 1,
+  status varchar(12) NOT NULL DEFAULT 'active',
+  notes text NOT NULL,
+  created_at datetime NOT NULL,
+  updated_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY client_id (client_id),
+  KEY expiry (status,expiry_date)
+) $c;");
+        dbDelta('CREATE TABLE ' . self::renewals() . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  service_id bigint(20) unsigned NOT NULL,
+  client_id bigint(20) unsigned NOT NULL,
+  name varchar(191) NOT NULL DEFAULT '',
+  old_expiry date NOT NULL,
+  old_status varchar(12) NOT NULL DEFAULT 'active',
+  new_expiry date NOT NULL,
+  paid_on date NOT NULL,
+  amount decimal(14,2) NOT NULL DEFAULT 0,
+  free tinyint(1) NOT NULL DEFAULT 0,
+  note varchar(500) NOT NULL DEFAULT '',
+  created_by bigint(20) unsigned NOT NULL DEFAULT 0,
+  created_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY service_id (service_id),
+  KEY client_id (client_id),
+  KEY paid_on (paid_on)
+) $c;");
+        dbDelta('CREATE TABLE ' . self::reminders() . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  service_id bigint(20) unsigned NOT NULL,
+  expiry_date date NOT NULL,
+  offset_days smallint(6) NOT NULL,
+  email varchar(191) NOT NULL DEFAULT '',
+  sent_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  UNIQUE KEY once (service_id,expiry_date,offset_days)
+) $c;");
+        dbDelta('CREATE TABLE ' . self::tasks() . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  kind varchar(12) NOT NULL DEFAULT 'task',
+  title varchar(191) NOT NULL,
+  description text NOT NULL,
+  client_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  doc varchar(40) NOT NULL DEFAULT '',
+  status varchar(12) NOT NULL DEFAULT 'todo',
+  priority tinyint(1) NOT NULL DEFAULT 1,
+  category varchar(12) NOT NULL DEFAULT 'other',
+  place varchar(8) NOT NULL DEFAULT 'remote',
+  location varchar(191) NOT NULL DEFAULT '',
+  day date NULL,
+  time varchar(5) NOT NULL DEFAULT '',
+  minutes int(10) unsigned NOT NULL DEFAULT 0,
+  due date NULL,
+  series bigint(20) unsigned NOT NULL DEFAULT 0,
+  rule varchar(40) NOT NULL DEFAULT '',
+  remind int(10) unsigned NOT NULL DEFAULT 0,
+  reminded tinyint(1) NOT NULL DEFAULT 0,
+  spent int(10) unsigned NOT NULL DEFAULT 0,
+  logged tinyint(1) NOT NULL DEFAULT 0,
+  done_at datetime NULL,
+  created_by bigint(20) unsigned NOT NULL DEFAULT 0,
+  created_at datetime NOT NULL,
+  updated_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY day (day),
+  KEY status (status),
+  KEY client_id (client_id),
+  KEY series (series)
+) $c;");
+        dbDelta('CREATE TABLE ' . self::assignees() . " (
+  task_id bigint(20) unsigned NOT NULL,
+  user_id bigint(20) unsigned NOT NULL,
+  PRIMARY KEY  (task_id,user_id),
+  KEY user_id (user_id)
+) $c;");
+        dbDelta('CREATE TABLE ' . self::comments() . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  task_id bigint(20) unsigned NOT NULL,
+  user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  kind varchar(8) NOT NULL DEFAULT 'comment',
+  body text NOT NULL,
+  created_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY task_id (task_id)
+) $c;");
+        dbDelta('CREATE TABLE ' . self::notes() . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  day date NOT NULL,
+  user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  private tinyint(1) NOT NULL DEFAULT 0,
+  body text NOT NULL,
+  created_at datetime NOT NULL,
+  updated_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY day (day)
+) $c;");
+        // One small table for OTP steps, sessions and failed-attempt counters.
         dbDelta('CREATE TABLE ' . self::auth() . " (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   kind varchar(10) NOT NULL,
@@ -166,6 +325,18 @@ final class Install
   KEY kind_token (kind,token),
   KEY expires (expires)
 ) $c;");
+        $old = (int) get_option('woo_offers_db');
+        if ($old < 6) {
+            // Operators sign in to the app only; the role gives nothing in WordPress itself.
+            add_role(self::OPERATOR, 'Χειριστής προσφορών', ['read' => true]);
+            $access = get_option('woo_offers_access');
+            if (is_array($access) && isset($access['roles'])) {
+                $access['roles'] = array_values(array_unique(array_merge((array) $access['roles'], [self::OPERATOR])));
+                update_option('woo_offers_access', $access);
+            }
+            Clients::import();
+        }
+        Scheduler::plan();
         update_option('woo_offers_db', DB_VERSION);
     }
 }

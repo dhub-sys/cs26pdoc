@@ -1,0 +1,12 @@
+<?php
+defined('ABSPATH') || exit;
+use WooOffers\{App, Offer, Services, Settings};
+$f = $figures;
+$range = $filter['w'] === 'all' ? 'όλες οι λήξεις' : Offer::dmy($filter['from']) . ' – ' . Offer::dmy($filter['to']);
+$n = static fn(int $x): string => $x . ($x === 1 ? ' ανανέωση' : ' ανανεώσεις'); ?>
+<header class="wo-head"><div><h1>Ανανεώσεις</h1><p>Υπηρεσίες που λήγουν: <?php echo esc_html($range); ?>.</p></div><div class="wo-actions"><form method="get" action="<?php echo esc_url(App::url()); ?>" class="wo-filter"><?php if (!get_option('permalink_structure')): ?><input type="hidden" name="woo_offers" value="1"><?php endif; ?><input type="hidden" name="v" value="renewals"><input type="search" name="q" value="<?php echo esc_attr($filter['q']); ?>" placeholder="Πελάτης ή υπηρεσία…" aria-label="Αναζήτηση"><select name="w" aria-label="Διάστημα" onchange="this.form.submit()"><?php foreach (Services::WINDOWS as $k => $l): ?><option value="<?php echo $k; ?>"<?php selected($filter['w'], (string) $k); ?>><?php echo esc_html($l); ?></option><?php endforeach; ?></select></form><button type="button" class="wo-btn is-primary" data-svc="new">＋ Υπηρεσία πελάτη</button></div></header>
+<section class="wo-kpis is-pack" aria-label="Σύνοψη διαστήματος"><article><span>Σύνολο διαστήματος</span><strong><?php echo esc_html(Offer::money($f['paid']['sum'] + $f['due']['sum'] + $f['over']['sum'])); ?></strong><small><?php echo $n($f['paid']['n'] + $f['due']['n'] + $f['over']['n']); ?> · με ΦΠΑ</small></article>
+<article class="is-ok"><span>Πληρώθηκαν</span><strong><?php echo esc_html(Offer::money($f['paid']['sum'])); ?></strong><small><?php echo $n($f['paid']['n']); ?></small></article><article><span>Προς πληρωμή</span><strong><?php echo esc_html(Offer::money($f['due']['sum'])); ?></strong><small><?php echo $n($f['due']['n']); ?></small></article><article<?php echo $f['over']['n'] ? ' class="is-over"' : ''; ?>><span>Έληξαν απλήρωτες</span><strong><?php echo esc_html(Offer::money($f['over']['sum'])); ?></strong><small><?php echo $n($f['over']['n']); ?></small></article></section>
+<?php if (!Settings::get('renew_auto')): ?><p class="wo-note is-info">Οι αυτόματες υπενθυμίσεις στους πελάτες είναι κλειστές.<?php if (App::can_configure()): ?> <a href="<?php echo esc_url(App::url(['v' => 'settings']) . '#renewals'); ?>">Ενεργοποίηση στις Ρυθμίσεις</a><?php endif; ?></p><?php endif; ?>
+<section class="wo-card"><?php $of_client = false; require __DIR__ . '/_services.php'; ?></section>
+<?php require __DIR__ . '/_service.php'; ?>

@@ -1,0 +1,17 @@
+<?php
+defined('ABSPATH') || exit;
+use WooOffers\{App, Clients, Offer, Services};
+$st = $list['stats'];
+$status = isset(Clients::STATUSES[$filter['status']]) ? $filter['status'] : '';
+$base = ['v' => 'clients'] + ($filter['q'] !== '' ? ['q' => $filter['q']] : []);
+$tab = static function (string $k, string $label, int $n) use ($base, $status) { echo '<a href="' . esc_url(App::url($base + ($k ? ['status' => $k] : []))) . '"' . ($status === $k ? ' class="is-active"' : '') . '>' . $label . ' <b>' . $n . '</b></a>'; }; ?>
+<header class="wo-head"><div><h1>Πελάτες</h1><p>Στοιχεία, υπηρεσίες, έγγραφα και εργασίες κάθε πελάτη στην καρτέλα του.</p></div><a class="wo-btn is-primary" href="<?php echo esc_url(App::url(['v' => 'client'])); ?>">＋ Νέος πελάτης</a></header>
+<section class="wo-card"><div class="wo-listbar"><nav class="wo-tabs"><?php $tab('', 'Όλοι', array_sum($st)); $tab('active', 'Ενεργοί', $st['active']); $tab('inactive', 'Ανενεργοί', $st['inactive']); ?></nav>
+<form method="get" action="<?php echo esc_url(App::url()); ?>" class="wo-filter"><?php if (!get_option('permalink_structure')): ?><input type="hidden" name="woo_offers" value="1"><?php endif; ?><input type="hidden" name="v" value="clients"><?php if ($status): ?><input type="hidden" name="status" value="<?php echo esc_attr($status); ?>"><?php endif; ?><input type="search" name="q" value="<?php echo esc_attr($filter['q']); ?>" placeholder="Επωνυμία, ΑΦΜ, τηλέφωνο…" aria-label="Αναζήτηση"></form></div>
+<div class="wo-table"><table><thead><tr><th>Πελάτης</th><th>Επικοινωνία</th><th>Υπηρεσίες</th><th>Επόμενη λήξη</th><th>Ανοιχτές εργασίες</th></tr></thead><tbody>
+<?php foreach ($list['rows'] as $c): $due = $c['next'] ? Services::due(['status' => 'active', 'expiry_date' => $c['next']]) : null; ?>
+<tr><td><a href="<?php echo esc_url(App::url(['v' => 'client', 'id' => $c['id']])); ?>"><strong><?php echo esc_html($c['name']); ?></strong></a><?php if ($c['status'] === 'inactive'): ?> <span class="wo-status">Ανενεργός</span><?php endif; if ($c['vat_no'] !== ''): ?><small class="wo-code">ΑΦΜ <?php echo esc_html($c['vat_no']); ?></small><?php endif; ?></td>
+<td><?php echo esc_html($c['contact']); ?><small class="wo-code"><?php echo esc_html(implode(' · ', array_filter([$c['phone'], $c['email']])) ?: '—'); ?></small></td><td><?php echo (int) $c['services'] ?: '—'; ?></td>
+<td class="nw"><?php if ($due): echo esc_html(Offer::dmy($c['next'])); ?> <span class="wo-status is-<?php echo $due[1]; ?>"><?php echo esc_html($due[0]); ?></span><?php else: ?>—<?php endif; ?></td><td><?php echo (int) $c['tasks'] ?: '—'; ?></td></tr>
+<?php endforeach; if (!$list['rows']): ?><tr><td colspan="5" class="wo-empty"><?php echo $filter['q'] !== '' || $status ? 'Δεν βρέθηκε πελάτης με αυτά τα κριτήρια.' : 'Δεν υπάρχουν πελάτες ακόμη. Προστίθενται και μόνοι τους όταν αποθηκεύεις ένα έγγραφο.'; ?></td></tr><?php endif; ?></tbody></table></div>
+<?php if ($list['pages'] > 1): $pg = $base + ($status ? ['status' => $status] : []); ?><div class="wo-pages"><?php if ($list['page'] > 1): ?><a class="wo-btn is-small" href="<?php echo esc_url(App::url($pg + ['p' => $list['page'] - 1])); ?>">← Προηγούμενη</a><?php endif; ?><span>Σελίδα <?php echo $list['page']; ?> από <?php echo $list['pages']; ?></span><?php if ($list['page'] < $list['pages']): ?><a class="wo-btn is-small" href="<?php echo esc_url(App::url($pg + ['p' => $list['page'] + 1])); ?>">Επόμενη →</a><?php endif; ?></div><?php endif; ?></section>

@@ -43,9 +43,9 @@ final class App
 
     public static function can_configure(): bool { return current_user_can('manage_woocommerce'); }
 
-    private static function param(string $k): string { return is_string($_GET[$k] ?? null) ? sanitize_text_field(wp_unslash($_GET[$k])) : ''; }
+    public static function param(string $k): string { return is_string($_GET[$k] ?? null) ? sanitize_text_field(wp_unslash($_GET[$k])) : ''; }
 
-    private static function go(array $args = []): void
+    public static function go(array $args = []): void
     {
         wp_safe_redirect(self::url($args), 303);
         exit;
@@ -191,12 +191,12 @@ final class App
                     $ids = array_slice(array_unique(array_map('absint', (array) ($in['ids'] ?? []))), 0, 300);
                     self::json(['items' => array_values(array_filter(array_map([Products::class, 'line'], $ids))), 'incl' => Settings::shop_incl()]);
                 case 'save':
-                    $o = Offer::save(Offer::sanitize($in));
+                    $o = Clients::linked('offer', $in, static fn() => Offer::save(Offer::sanitize($in)));
                     self::json(['id' => $o['id'], 'number' => $o['number'], 'status' => $o['status']]);
                 case 'preview':
                     self::pdf(Offer::sanitize($in));
                 case 'duplicate':
-                    self::json(['url' => self::url(['v' => 'offer', 'id' => Offer::duplicate(absint($in['id'] ?? 0))['id']])]);
+                    self::json(['url' => self::url(['v' => 'offer', 'id' => Clients::linked('offer', $in, static fn() => Offer::duplicate(absint($in['id'] ?? 0)))['id']])]);
                 case 'delete':
                     Offer::delete(absint($in['id'] ?? 0));
                     self::json(['url' => self::url(['v' => 'offers'])]);
@@ -208,7 +208,7 @@ final class App
                     Plans::delete(absint($in['id'] ?? 0));
                     self::json(['url' => self::url(['v' => 'plans'])]);
                 case 'package_save':
-                    self::json(['url' => self::url(['v' => 'package', 'id' => Packages::save(Packages::sanitize($in))])]);
+                    self::json(['url' => self::url(['v' => 'package', 'id' => Clients::linked('package', $in, static fn() => Packages::save(Packages::sanitize($in)))])]);
                 case 'package_delete':
                     Packages::delete(absint($in['id'] ?? 0));
                     self::json(['url' => self::url(['v' => 'packages'])]);
@@ -221,7 +221,7 @@ final class App
                     Packages::mark_sent($p['id']);
                     self::json(['ok' => true]);
                 case 'estimate_save':
-                    self::json(['url' => self::url(['v' => 'estimate', 'id' => Estimates::save(Estimates::sanitize($in))])]);
+                    self::json(['url' => self::url(['v' => 'estimate', 'id' => Clients::linked('estimate', $in, static fn() => Estimates::save(Estimates::sanitize($in)))])]);
                 case 'estimate_delete':
                     Estimates::delete(absint($in['id'] ?? 0));
                     self::json(['url' => self::url(['v' => 'estimates'])]);
@@ -231,7 +231,7 @@ final class App
                     Estimates::mark_sent($e['id']);
                     self::json(['ok' => true]);
                 case 'contract_save':
-                    self::json(['url' => self::url(['v' => 'contract', 'id' => Contracts::save(Contracts::sanitize($in)), 'm' => Contracts::month($in['month'] ?? '')])]);
+                    self::json(['url' => self::url(['v' => 'contract', 'id' => Clients::linked('contract', $in, static fn() => Contracts::save(Contracts::sanitize($in))), 'm' => Contracts::month($in['month'] ?? '')])]);
                 case 'contract_delete':
                     Contracts::delete(absint($in['id'] ?? 0));
                     self::json(['url' => self::url(['v' => 'contracts'])]);
@@ -283,6 +283,7 @@ final class App
                     Settings::set_logo(sanitize_key((string) ($in['kind'] ?? '')), '');
                     self::json(['ok' => true]);
             }
+            Desk::post($action, $in);
         } catch (\RuntimeException $e) {
             self::json(['error' => $e->getMessage()], 422);
         } catch (\Throwable $e) {
@@ -306,61 +307,8 @@ final class App
     /** Sends a message with the document that $make returns as its attachment. */
     private static function mail_pdf(array $in, string $subject, string $name, callable $make): void
     {
-        $to = array_filter(array_map('sanitize_email', array_slice(explode(',', (string) ($in['to'] ?? '')), 0, 5)));
-        if (!$to) {
-            throw new \RuntimeException('Συμπληρώστε έγκυρο email παραλήπτη.');
-        }
-        // An own random folder keeps a readable attachment name with every mailer plugin.
-        $dir = trailingslashit(get_temp_dir()) . 'wo-' . bin2hex(random_bytes(12));
-        if (!mkdir($dir, 0700)) {
-            throw new \RuntimeException('Δεν ήταν δυνατή η δημιουργία του συνημμένου.');
-        }
-        $file = $dir . '/' . $name . '.pdf';
-        try {
-            file_put_contents($file, $make());
-            $s = Settings::all();
-            $headers = ['Content-Type: text/html; charset=UTF-8'];
-            [$from, $name] = Settings::sender();
-            if ($reply = is_email($from) ?: is_email($s['email'])) {
-                $headers[] = 'Reply-To: ' . $reply;
-            }
-            // Last in line, so that the chosen sender also wins over the default one of a mailer plugin; for this message only.
-            $as_from = static fn() => $from;
-            $as_name = static fn() => $name;
-            if ($from !== '') {
-                add_filter('wp_mail_from', $as_from, PHP_INT_MAX);
-                add_filter('wp_mail_from_name', $as_name, PHP_INT_MAX);
-            }
-            // Bounces, and with them the SPF check, belong to the domain of the sender. A mail server set by an SMTP plugin decides for itself.
-            $mailer = null;
-            $envelope = static function ($m) use ($from, &$mailer): void {
-                if (in_array($m->Mailer, ['mail', 'sendmail'], true) && $m->Sender === '') {
-                    $m->Sender = $from;
-                    $mailer = $m;
-                }
-            };
-            if ($from !== '') {
-                add_action('phpmailer_init', $envelope, PHP_INT_MAX);
-            }
-            $body = '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#172033">' . nl2br(esc_html(sanitize_textarea_field((string) ($in['body'] ?? '')))) . '</div>';
-            $ok = wp_mail($to, sanitize_text_field((string) ($in['subject'] ?? '')) ?: $subject, $body, $headers, [$file]);
-        } finally {
-            if (isset($as_from)) {
-                remove_filter('wp_mail_from', $as_from, PHP_INT_MAX);
-                remove_filter('wp_mail_from_name', $as_name, PHP_INT_MAX);
-            }
-            if (isset($envelope)) {
-                remove_action('phpmailer_init', $envelope, PHP_INT_MAX);
-                if ($mailer) {
-                    $mailer->Sender = ''; // WordPress keeps the same mailer for the next email.
-                }
-            }
-            @unlink($file);
-            @rmdir($dir);
-        }
-        if (!$ok) {
-            throw new \RuntimeException('Το email δεν στάλθηκε. Ελέγξτε τις ρυθμίσεις email του site.');
-        }
+        $to = Mailer::addresses($in['to'] ?? '');
+        Mailer::send($to, sanitize_text_field((string) ($in['subject'] ?? '')) ?: $subject, sanitize_textarea_field((string) ($in['body'] ?? '')), ['files' => [$name . '.pdf' => $make()]]);
     }
 
     /** The figures and the work list of a package, after a change. */
@@ -385,14 +333,17 @@ final class App
     {
         // Links to the offers list from before the overview had filters only.
         $v = self::param('v') ?: (array_intersect_key($_GET, ['q' => 1, 'status' => 1, 'year' => 1]) ? 'offers' : 'overview');
-        $data = ['user' => $user, 'nav' => $v];
-        if ($v === 'offer') {
+        $data = ['user' => $user];
+        Scheduler::plan();
+        $desk = Desk::page($v, [self::class, 'param'], [self::class, 'go']);
+        if ($desk !== null) {
+            $data += $desk;
+        } elseif ($v === 'offer') {
             $id = (int) self::param('id');
             $data['offer'] = $id ? Offer::find($id) : Offer::blank();
             if (!$data['offer']) {
                 self::go(['v' => 'offers']);
             }
-            $data['nav'] = $id ? 'offers' : 'offer';
         } elseif ($v === 'overview') {
             $data['overview'] = Overview::data(self::param('year') === 'all' ? 0 : ((int) self::param('year') ?: (int) wp_date('Y')));
         } elseif ($v === 'help' || $v === 'changelog') {
@@ -407,7 +358,6 @@ final class App
             $data['entries'] = $id ? Packages::entries($id) : [];
             // Plans that are switched off stay visible only where they are in use.
             $data['plans'] = array_filter(Plans::all(), static fn($x) => $x['active'] || $x['id'] === $p['plan_id']);
-            $data['nav'] = 'packages';
         } elseif ($v === 'contract') {
             $id = (int) self::param('id');
             $data['contract'] = $id ? Contracts::find($id) : Contracts::blank();
@@ -417,7 +367,6 @@ final class App
             $data['month'] = Contracts::month(self::param('m'));
             $data['works'] = $id ? Contracts::works($id, $data['month']) : [];
             $data['report'] = Contracts::report($id, $data['month']);
-            $data['nav'] = 'contracts';
         } elseif ($v === 'contracts') {
             $data['month'] = wp_date('Y-m');
             $data['last'] = Contracts::shift($data['month'], -1);
@@ -433,19 +382,15 @@ final class App
             if (!$data['estimate']) {
                 self::go(['v' => 'estimates']);
             }
-            $data['customers'] = Estimates::customers();
-            $data['nav'] = 'plans';
         } elseif ($v === 'estimates') {
             $data['filter'] = ['q' => self::param('q'), 'status' => self::param('status'), 'page' => (int) self::param('p')];
             $data['list'] = Estimates::query($data['filter']);
-            $data['nav'] = 'plans';
         } elseif ($v === 'plan') {
             $id = (int) self::param('id');
             $data['plan'] = $id ? Plans::find($id) : Plans::blank();
             if (!$data['plan']) {
                 self::go(['v' => 'plans']);
             }
-            $data['nav'] = 'plans';
         } elseif ($v === 'plans') {
             $data['plans'] = Plans::all();
             $data['open'] = Estimates::open();
@@ -455,9 +400,17 @@ final class App
         } elseif ($v === 'settings' && self::can_configure()) {
             $data['settings'] = Settings::all();
         } else {
-            $v = $data['nav'] = 'offers';
+            $v = 'offers';
             $data['filter'] = ['q' => self::param('q'), 'status' => self::param('status'), 'year' => self::param('year') === 'all' ? 0 : ((int) self::param('year') ?: (int) wp_date('Y')), 'page' => (int) self::param('p')];
             $data['list'] = Offer::query($data['filter']);
+        }
+        foreach (['offer', 'package', 'estimate', 'contract'] as $k) {
+            // From the card of a customer: the form opens with the details filled in.
+            if ($v === $k && empty($data[$k]['id'])) {
+                $c = Clients::find((int) self::param('client'));
+                $data['client_id'] = $c ? $c['id'] : 0;
+                $data[$k]['customer'] = $c ? array_intersect_key($c, array_flip(Clients::FIELDS)) : $data[$k]['customer'];
+            }
         }
         $data['view'] = $v;
         self::view('shell', $data);

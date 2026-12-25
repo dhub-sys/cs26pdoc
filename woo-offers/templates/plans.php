@@ -4,7 +4,6 @@ use WooOffers\{App, Estimates, Plans};
 ?>
 <header class="wo-head"><div><h1>Πλάνα</h1><p>Τα πρότυπα από τα οποία δημιουργούνται τα πακέτα: ώρες, τιμή και κανόνες χρέωσης.</p></div>
 <a class="wo-btn is-primary" href="<?php echo esc_url(App::url(['v' => 'plan'])); ?>">＋ Νέο πλάνο</a></header>
-<nav class="wo-tabs is-page"><a class="is-active" href="<?php echo esc_url(App::url(['v' => 'plans'])); ?>">Πλάνα</a><a href="<?php echo esc_url(App::url(['v' => 'estimates'])); ?>">Αιτήματα <b><?php echo (int) $open; ?></b></a></nav>
 <section class="wo-card"><p class="wo-hint">Για άμεσο αίτημα πελάτη, εκτός προπληρωμένου ή συνδρομής, πάτησε «Νέο αίτημα» στο πλάνο με τις χρεώσεις που θέλεις.</p><div class="wo-table"><table><thead><tr><th>Πλάνο</th><th>Τύπος</th><th>Όροι (προ ΦΠΑ)</th><th class="r">Πακέτα</th><th>Κατάσταση</th><th></th></tr></thead><tbody>
 <?php foreach ($plans as $p): $href = App::url(['v' => 'plan', 'id' => $p['id']]); ?>
 <tr><td><a href="<?php echo esc_url($href); ?>"><strong><?php echo esc_html($p['name']); ?></strong></a></td><td><?php echo esc_html(Plans::MODES[$p['mode']]); ?></td><td><?php echo esc_html(Plans::terms($p)); ?></td><td class="r"><?php echo (int) $p['used']; ?></td>

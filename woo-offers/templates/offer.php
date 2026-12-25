@@ -12,12 +12,13 @@ $check = static function (string $name, string $label) use ($o) { echo '<label c
 <script>window.WO.offer=<?php echo wp_json_encode(['id' => $id, 'items' => $items, 'vat' => (float) Settings::get('vat_rate'), 'shopIncl' => Settings::shop_incl(), 'mail' => ['subject' => Settings::get('mail_subject'), 'body' => Settings::get('mail_body')], 'company' => Settings::get('company')], JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE); ?>;</script>
 <form id="wo-offer" autocomplete="off">
 <header class="wo-head is-sticky"><div><h1><?php echo $id ? 'Προσφορά ' . esc_html($o['number']) : 'Νέα προσφορά'; ?></h1><p id="wo-dirty"><?php echo $id ? esc_html($c['name']) : 'Προσθέστε προϊόντα, ελέγξτε τις τιμές και αποθηκεύστε.'; ?></p></div>
-<div class="wo-actions"><button type="button" class="wo-btn" data-act="preview">Προεπισκόπηση</button><?php if ($id): ?><button type="button" class="wo-btn" data-act="pdf">Λήψη PDF</button><button type="button" class="wo-btn" data-act="mail">Αποστολή με email</button><?php endif; ?><button type="submit" class="wo-btn is-primary">Αποθήκευση</button></div></header>
+<div class="wo-actions"><button type="button" class="wo-btn" data-act="preview">Προεπισκόπηση</button><?php if ($id): ?><button type="button" class="wo-btn" data-task="<?php echo esc_attr(wp_json_encode(WooOffers\Clients::task('offer', $id, $o['number'], $o['title']), JSON_UNESCAPED_UNICODE)); ?>">＋ Εργασία</button><button type="button" class="wo-btn" data-act="pdf">Λήψη PDF</button><button type="button" class="wo-btn" data-act="mail">Αποστολή με email</button><?php endif; ?><button type="submit" class="wo-btn is-primary">Αποθήκευση</button></div></header>
 <section class="wo-card"><h2>Στοιχεία προσφοράς</h2><div class="wo-grid">
 <?php $in('number', 'Αρ. προσφοράς', $o['number'], 'maxlength="60"'); $in('code', 'Κωδικός προσφοράς (προαιρετικό)', $o['code'], 'maxlength="60"'); $in('offer_date', 'Ημερομηνία', $o['offer_date'], 'type="date" required'); $in('valid_until', 'Ισχύει έως', $o['valid_until'], 'type="date"'); ?>
 <label class="wo-field"><span>Κατάσταση</span><select name="status"><?php foreach (Offer::STATUSES as $k => $l): ?><option value="<?php echo esc_attr($k); ?>"<?php selected($o['status'], $k); ?>><?php echo esc_html($l); ?></option><?php endforeach; ?></select></label>
 <?php $in('title', 'Έργο / τίτλος (προαιρετικό)', $o['title'], 'maxlength="191"'); ?></div>
 <h3>Πελάτης</h3><div class="wo-grid"><?php
+echo '<input type="hidden" name="client_id" value="' . (int) ($client_id ?? 0) . '">';
 $in('customer.name', 'Ονοματεπώνυμο / επωνυμία', $c['name'], 'required maxlength="191"'); $in('customer.vat_no', 'ΑΦΜ', $c['vat_no'], 'maxlength="40"'); $in('customer.contact', 'Υπεύθυνος επικοινωνίας', $c['contact']);
 $in('customer.address', 'Διεύθυνση', $c['address']); $in('customer.phone', 'Τηλέφωνο', $c['phone'], 'type="tel"'); $in('customer.email', 'Email', $c['email'], 'type="email"'); ?></div></section>
 

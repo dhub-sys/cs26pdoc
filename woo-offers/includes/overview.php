@@ -28,6 +28,9 @@ final class Overview
             'unsent' => Contracts::unsent($last),
             'attention' => self::attention(),
             'recent' => self::recent($year),
+            'today' => Tasks::query(['open' => 1, 'who' => get_current_user_id(), 'from' => '1970-01-01', 'to' => wp_date('Y-m-d')]),
+            'unassigned' => count(Tasks::condense(Tasks::query(['open' => 1, 'who' => 'none']))),
+            'renewals' => Services::query(['status' => 'active', 'from' => '1970-01-01', 'to' => Services::plus(self::DAYS)]),
         ];
     }
 

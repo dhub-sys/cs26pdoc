@@ -26,6 +26,9 @@ final class Settings
             'spec_cols' => 2, 'spec_style' => 'divider', 'spec_size' => 'small',
             'doc_title' => 'Οικονομική προσφορά', 'intro' => '', 'footer' => '',
             'payment' => '', 'terms' => '<p>Η προσφορά ισχύει έως την ημερομηνία που αναγράφεται και για τις ποσότητες που περιλαμβάνει.</p>',
+            'renew_auto' => 0, 'renew_days' => '30, 15, 7, 1', 'renew_hour' => 9, 'renew_subject' => 'Ανανέωση υπηρεσιών – {company}',
+            'renew_body' => "Αγαπητέ/ή {customer},\n\nσας υπενθυμίζουμε την ανανέωση των παρακάτω υπηρεσιών σας.\n\nΑν έχετε ήδη εξοφλήσει, παρακαλούμε αγνοήστε αυτό το μήνυμα.\n\n{company}",
+            'task_mail' => 1, 'task_digest' => 0, 'digest_hour' => 8,
             'est_title' => 'Εκτίμηση κόστους', 'est_min_cost' => 0, 'est_min_minutes' => 15, 'est_rate' => 0, 'est_step_minutes' => 15,
             'est_on_min_cost' => 0, 'est_on_min_minutes' => 60, 'est_on_rate' => 0, 'est_on_step_minutes' => 30, 'est_travel' => 0,
             'est_terms' => 'Το παρόν αποτελεί πρώτη εκτίμηση κόστους. Αν κατά την εκτέλεση χρειαστούν πρόσθετες εργασίες, θα ενημερωθείτε πριν από οποιαδήποτε επιπλέον χρέωση.',
@@ -56,7 +59,7 @@ final class Settings
     {
         $s = self::all();
         $text = static fn(string $k): string => sanitize_text_field((string) ($in[$k] ?? ''));
-        foreach (['company', 'activity', 'vat_no', 'phone', 'website', 'doc_title', 'footer', 'mail_subject', 'est_title'] as $k) {
+        foreach (['company', 'activity', 'vat_no', 'phone', 'website', 'doc_title', 'footer', 'mail_subject', 'est_title', 'renew_subject'] as $k) {
             $s[$k] = $text($k);
         }
         $s['email'] = sanitize_email((string) ($in['email'] ?? ''));
@@ -66,6 +69,10 @@ final class Settings
         }
         $s['mail_from'] = sanitize_email($from);
         $s['mail_from_name'] = self::plain_name($text('mail_from_name'));
+        $s['renew_days'] = implode(', ', Services::days($in['renew_days'] ?? ''));
+        foreach (['renew_hour', 'digest_hour'] as $k) {
+            $s[$k] = (int) Offer::clamp($in[$k] ?? 9, 0, 23);
+        }
         $rates = [];
         foreach (array_keys(Estimates::RATES) as $k) {
             if (isset($in['est_' . $k])) {
@@ -76,13 +83,13 @@ final class Settings
             $s['est_' . $k] = $v;
         }
         $s['cover_style'] = isset(Cover::STYLES[$in['cover_style'] ?? '']) ? $in['cover_style'] : 'slant';
-        foreach (['address', 'mail_body', 'est_terms'] as $k) {
+        foreach (['address', 'mail_body', 'est_terms', 'renew_body'] as $k) {
             $s[$k] = sanitize_textarea_field((string) ($in[$k] ?? ''));
         }
         foreach (['intro', 'payment', 'terms'] as $k) {
             $s[$k] = Offer::clean_html((string) ($in[$k] ?? ''));
         }
-        foreach (['sidebar_white', 'pull_short', 'pull_attributes', 'pull_long', 'offer_incl', 'cover', 'show_images', 'show_sku', 'show_desc', 'show_links', 'show_banks', 'sum_brk', 'banks_brk'] as $k) {
+        foreach (['sidebar_white', 'pull_short', 'pull_attributes', 'pull_long', 'offer_incl', 'cover', 'show_images', 'show_sku', 'show_desc', 'show_links', 'show_banks', 'sum_brk', 'banks_brk', 'renew_auto', 'task_mail', 'task_digest'] as $k) {
             $s[$k] = empty($in[$k]) ? 0 : 1;
         }
         foreach (Offer::GAPS as $k) {
@@ -182,6 +189,6 @@ final class Settings
 
     public static function access(): array
     {
-        return array_merge(['slug' => 'offers-dashboard', 'roles' => ['administrator', 'shop_manager'], 'site_key' => '', 'secret_key' => ''], (array) get_option('woo_offers_access', []));
+        return array_merge(['slug' => 'offers-dashboard', 'roles' => ['administrator', 'shop_manager', Install::OPERATOR], 'site_key' => '', 'secret_key' => ''], (array) get_option('woo_offers_access', []));
     }
 }

@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: Woo Offers – Προσφορές PDF
- * Description: Δημιουργία προσφορών σε PDF από τα προϊόντα του WooCommerce, σε δική της εφαρμογή με σύνδεση OTP, Turnstile και honeypot.
- * Version: 1.5.0
+ * Description: Προσφορές σε PDF από τα προϊόντα του WooCommerce, πελάτες, ανανεώσεις υπηρεσιών και πρόγραμμα εργασιών, σε δική του εφαρμογή με σύνδεση OTP, Turnstile και honeypot.
+ * Version: 2.0.0
  * Requires at least: 6.2
  * Requires PHP: 8.0
  * Requires Plugins: woocommerce
@@ -14,8 +14,8 @@ namespace WooOffers;
 
 defined('ABSPATH') || exit;
 
-const VERSION = '1.5.0';
-const DB_VERSION = '5';
+const VERSION = '2.0.0';
+const DB_VERSION = '6';
 define('WOO_OFFERS_FILE', __FILE__);
 define('WOO_OFFERS_DIR', plugin_dir_path(__FILE__));
 
@@ -30,6 +30,11 @@ spl_autoload_register(static function (string $class): void {
 });
 
 register_activation_hook(__FILE__, [Install::class, 'run']);
+register_deactivation_hook(__FILE__, [Scheduler::class, 'stop']);
+
+// Reminders: every quarter of an hour, through WP-Cron.
+add_filter('cron_schedules', static fn($s) => $s + ['woo_offers_quarter' => ['interval' => 900, 'display' => 'Κάθε 15 λεπτά (Woo Offers)']]);
+add_action('woo_offers_tick', [Scheduler::class, 'run']);
 
 add_action('before_woocommerce_init', static function (): void {
     if (class_exists(\Automattic\WooCommerce\Utilities\FeaturesUtil::class)) {

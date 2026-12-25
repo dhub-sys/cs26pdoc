@@ -48,23 +48,6 @@ final class Estimates
             + ($plan['mode'] === 'ongoing' ? array_intersect_key($plan, self::RATES) : self::default_rates());
     }
 
-    /** Customers known from packages, contracts and older requests, the latest details of each. */
-    public static function customers(): array
-    {
-        global $wpdb;
-        $out = [];
-        foreach ([Install::packages(), Install::contracts(), Install::estimates()] as $t) {
-            foreach ($wpdb->get_results("SELECT customer, updated_at, data FROM $t ORDER BY updated_at DESC LIMIT 1000", ARRAY_A) as $r) {
-                $c = json_decode($r['data'], true)['customer'] ?? null;
-                if ($c && (!isset($out[$r['customer']]) || $out[$r['customer']]['at'] < $r['updated_at'])) {
-                    $out[$r['customer']] = ['at' => $r['updated_at'], 'customer' => $c];
-                }
-            }
-        }
-        ksort($out);
-        return array_values(array_column($out, 'customer'));
-    }
-
     public static function sanitize(array $in): array
     {
         $c = (array) ($in['customer'] ?? []);

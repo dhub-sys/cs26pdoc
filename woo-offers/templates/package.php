@@ -11,7 +11,7 @@ $terms = array_intersect_key($p, array_flip(Packages::TERMS)) + ['hourly' => $id
 <script>window.WO.pack=<?php echo wp_json_encode(['id' => $id, 'terms' => $terms, 'mail' => $mail, 'today' => wp_date('Y-m-d')], JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE); ?>;</script>
 <form id="wo-package" autocomplete="off">
 <header class="wo-head is-sticky"><div><h1><?php echo $id ? 'Πακέτο ' . esc_html($p['number']) : 'Νέο πακέτο'; ?></h1><p id="wo-dirty"><?php echo $id ? esc_html($c['name'] . ' · ' . ($p['title'] ?: $p['plan_name'])) : 'Επιλέξτε πλάνο και πελάτη. Οι εργασίες προστίθενται μετά την αποθήκευση.'; ?></p></div>
-<div class="wo-actions"><?php if ($id): ?><button type="button" class="wo-btn" data-pack="pdf">Λήψη PDF</button><button type="button" class="wo-btn" data-pack="mail">Αποστολή με email</button><?php endif; ?><button type="submit" class="wo-btn is-primary">Αποθήκευση</button></div></header>
+<div class="wo-actions"><?php if ($id): ?><button type="button" class="wo-btn" data-task="<?php echo esc_attr(wp_json_encode(WooOffers\Clients::task('package', $id, $p['number'], $p['title']), JSON_UNESCAPED_UNICODE)); ?>">＋ Εργασία</button><button type="button" class="wo-btn" data-pack="pdf">Λήψη PDF</button><button type="button" class="wo-btn" data-pack="mail">Αποστολή με email</button><?php endif; ?><button type="submit" class="wo-btn is-primary">Αποθήκευση</button></div></header>
 <?php if ($id): ?><div id="wo-work"><?php require __DIR__ . '/_work.php'; ?></div><?php endif; ?>
 <?php if (!$plans): ?><section class="wo-card"><p>Χρειάζεται πρώτα ένα πλάνο. <a href="<?php echo esc_url(App::url(['v' => 'plan'])); ?>">Δημιουργία πλάνου</a></p></section><?php endif; ?>
 <section class="wo-card"><h2>Στοιχεία πακέτου</h2><div class="wo-grid">
@@ -23,6 +23,7 @@ $terms = array_intersect_key($p, array_flip(Packages::TERMS)) + ['hourly' => $id
 <?php if ($id): ?><p class="wo-hint">Όροι του πακέτου (προ ΦΠΑ): <?php echo esc_html(Plans::MODES[$p['mode']] . ' · ' . Plans::terms($p)); ?></p><?php endif; ?>
 <label class="wo-field"><span>Περιγραφή (εμφανίζεται στο PDF)</span><textarea name="description" rows="3" placeholder="Αν μείνει κενό, παίρνει την περιγραφή του πλάνου."><?php echo esc_textarea($p['description']); ?></textarea></label>
 <h3>Πελάτης</h3><div class="wo-grid"><?php
+echo '<input type="hidden" name="client_id" value="' . (int) ($client_id ?? 0) . '">';
 $in('customer.name', 'Ονοματεπώνυμο / επωνυμία', $c['name'], 'required maxlength="191"'); $in('customer.vat_no', 'ΑΦΜ', $c['vat_no'], 'maxlength="40"'); $in('customer.contact', 'Υπεύθυνος επικοινωνίας', $c['contact']);
 $in('customer.address', 'Διεύθυνση', $c['address']); $in('customer.phone', 'Τηλέφωνο', $c['phone'], 'type="tel"'); $in('customer.email', 'Email', $c['email'], 'type="email"'); ?></div>
 <div class="wo-checks"><label class="wo-check"><input type="checkbox" name="cover" value="1"<?php checked($p['cover'], 1); ?>><span>Εξώφυλλο στο PDF</span></label></div></section>

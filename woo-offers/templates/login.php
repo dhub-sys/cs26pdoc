@@ -20,4 +20,6 @@ require __DIR__ . '/_head.php';
 <button class="wo-auth-btn" type="submit"<?php disabled(!$ready); ?>>Συνέχεια</button>
 </form>
 <div class="wo-auth-foot">Μετά τον κωδικό πρόσβασης θα σταλεί 6ψήφιος κωδικός στο email του λογαριασμού.</div>
-</section></main></body></html>
+</section></main>
+<script>try{if(/[?&]v=/.test(location.search))sessionStorage.setItem('woNext',location.search)}catch(e){}</script>
+</body></html>

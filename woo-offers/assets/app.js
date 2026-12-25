@@ -318,11 +318,6 @@
     estForm.addEventListener('input', function () { touch(); draw(); }); estForm.addEventListener('change', touch);
     // The first on-site job means a visit.
     list.addEventListener('change', function (e) { var v = estForm.elements.visits; if (e.target.dataset.i === 'place' && e.target.value === 'onsite' && !num(v.value)) v.value = 1; draw(); });
-    var customer = $('#wo-customer');
-    if (customer) customer.addEventListener('change', function (e) {
-      e.stopPropagation(); var c = E.customers[this.value]; if (!c) return;
-      Object.keys(c).forEach(function (k) { var f = estForm.elements['customer.' + k]; if (f) f.value = c[k]; }); touch();
-    });
     estForm.elements.plan_id.addEventListener('change', function () {
       var p = E.plans[this.value]; if (!p) return;
       RATES.forEach(function (k) { estForm.elements[k].value = p[k]; });
@@ -447,4 +442,6 @@
       busy(e.submitter, api('settings', d)).then(function () { clean(); toast('Οι ρυθμίσεις αποθηκεύτηκαν.'); }).catch(fail);
     });
   })();
+  // For desk.js, which loads after this file.
+  WO.h = { $: $, $$: $$, esc: esc, num: num, round: round, money: money, api: api, busy: busy, toast: toast, fail: fail, link: link, touch: touch, clean: clean, collect: collect };
 })();

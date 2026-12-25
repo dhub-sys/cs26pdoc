@@ -8,10 +8,10 @@ $name = $e['doc_title'] ?: 'Εκτίμηση κόστους';
 $mail = ['to' => $c['email'], 'subject' => $name . ' ' . $e['number'] . ' – ' . Settings::get('company'),
     'body' => 'Αγαπητέ/ή ' . $c['name'] . ",\n\nσας αποστέλλουμε συνημμένη την εκτίμηση κόστους για το αίτημά σας (" . $e['number'] . "), με περιγραφή των εργασιών και τρόπους πληρωμής.\nΘα προχωρήσουμε στις εργασίες μετά την έγκρισή σας.\n\nΕίμαστε στη διάθεσή σας για οποιαδήποτε διευκρίνιση.\n\n" . Settings::get('company')];
 ?>
-<script>window.WO.est=<?php echo wp_json_encode(['id' => $id, 'items' => $e['items'], 'plans' => (object) array_map([Estimates::class, 'from_plan'], array_column($plans, null, 'id')), 'customers' => $customers, 'mail' => $mail], JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE); ?>;</script>
+<script>window.WO.est=<?php echo wp_json_encode(['id' => $id, 'items' => $e['items'], 'plans' => (object) array_map([Estimates::class, 'from_plan'], array_column($plans, null, 'id')), 'mail' => $mail], JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE); ?>;</script>
 <form id="wo-estimate" autocomplete="off">
 <header class="wo-head is-sticky"><div><h1><?php echo $id ? 'Αίτημα ' . esc_html($e['number']) : 'Νέο αίτημα'; ?></h1><p id="wo-dirty"><?php echo $id ? esc_html($c['name'] . ' · ' . Estimates::STATUSES[$e['status']]) : 'Γράψε τι ζητά ο πελάτης, κάνε εκτίμηση και στείλ’ την πριν ξεκινήσει η εργασία.'; ?></p></div>
-<div class="wo-actions"><?php if ($id): ?><button type="button" class="wo-btn" data-est="pdf">Λήψη PDF</button><button type="button" class="wo-btn is-soft" data-est="mail">Αποστολή εκτίμησης</button><?php endif; ?><button type="submit" class="wo-btn is-primary">Αποθήκευση</button></div></header>
+<div class="wo-actions"><?php if ($id): ?><button type="button" class="wo-btn" data-task="<?php echo esc_attr(wp_json_encode(WooOffers\Clients::task('estimate', $id, $e['number'], $e['title']), JSON_UNESCAPED_UNICODE)); ?>">＋ Εργασία</button><button type="button" class="wo-btn" data-est="pdf">Λήψη PDF</button><button type="button" class="wo-btn is-soft" data-est="mail">Αποστολή εκτίμησης</button><?php endif; ?><button type="submit" class="wo-btn is-primary">Αποθήκευση</button></div></header>
 <section class="wo-card"><h2>Αίτημα</h2><div class="wo-grid">
 <label class="wo-field"><span>Πλάνο χρέωσης</span><select name="plan_id"><option value="0">— Χωρίς πλάνο —</option><?php foreach ($plans as $p): if ($p['active'] || $p['id'] === $e['plan_id']): ?><option value="<?php echo (int) $p['id']; ?>"<?php selected($e['plan_id'], $p['id']); ?>><?php echo esc_html($p['name']); ?></option><?php endif; endforeach; ?></select></label>
 <?php $in('title', 'Θέμα', $e['title'], 'maxlength="191" placeholder="π.χ. Δεν τυπώνει ο εκτυπωτής"'); $in('estimate_date', 'Ημερομηνία', $e['estimate_date'], 'type="date" required'); ?>
@@ -19,8 +19,9 @@ $mail = ['to' => $c['email'], 'subject' => $name . ' ' . $e['number'] . ' – ' 
 <?php $in('technician', 'Τεχνικός', $e['technician'], 'maxlength="191"'); ?>
 <label class="wo-field"><span>Κατάσταση</span><select name="status"><?php foreach (Estimates::STATUSES as $k => $l): ?><option value="<?php echo $k; ?>"<?php selected($e['status'], $k); ?>><?php echo esc_html($l); ?></option><?php endforeach; ?></select></label></div>
 <label class="wo-field"><span>Τι ζήτησε ο πελάτης (εμφανίζεται στην εκτίμηση)</span><textarea name="intro" rows="4"><?php echo esc_textarea($e['intro']); ?></textarea></label>
-<h3>Πελάτης</h3><?php if ($customers): ?><label class="wo-field"><span>Υπάρχων πελάτης</span><select id="wo-customer"><option value="">— Επιλογή για συμπλήρωση —</option><?php foreach ($customers as $k => $x): ?><option value="<?php echo (int) $k; ?>"><?php echo esc_html($x['name']); ?></option><?php endforeach; ?></select></label><?php endif; ?>
+<h3>Πελάτης</h3>
 <div class="wo-grid"><?php
+echo '<input type="hidden" name="client_id" value="' . (int) ($client_id ?? 0) . '">';
 $in('customer.name', 'Ονοματεπώνυμο / επωνυμία', $c['name'], 'required maxlength="191"'); $in('customer.contact', 'Υπεύθυνος επικοινωνίας', $c['contact']); $in('customer.phone', 'Τηλέφωνο', $c['phone'], 'type="tel"');
 $in('customer.email', 'Email', $c['email'], 'type="email"'); $in('customer.vat_no', 'ΑΦΜ', $c['vat_no'], 'maxlength="40"'); $in('customer.address', 'Διεύθυνση', $c['address']); ?></div></section>
 <section class="wo-card"><h2>Εκτίμηση κόστους</h2><p class="wo-hint">Γράψε χρόνο ή τιμή σε κάθε εργασία. Η ελάχιστη χρέωση ισχύει για κάθε γραμμή, και η τιμή αντικαθιστά τον υπολογισμό με τον χρόνο.</p><div id="wo-est-items"></div><button type="button" class="wo-btn" data-est="add">＋ Εργασία</button>
