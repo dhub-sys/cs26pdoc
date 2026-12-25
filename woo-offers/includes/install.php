@@ -272,6 +272,7 @@ final class Install
   remind int(10) unsigned NOT NULL DEFAULT 0,
   reminded tinyint(1) NOT NULL DEFAULT 0,
   spent int(10) unsigned NOT NULL DEFAULT 0,
+  cost decimal(12,2) NULL,
   logged tinyint(1) NOT NULL DEFAULT 0,
   done_at datetime NULL,
   created_by bigint(20) unsigned NOT NULL DEFAULT 0,
@@ -291,19 +292,24 @@ final class Install
 ) $c;");
         dbDelta('CREATE TABLE ' . self::comments() . " (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-  task_id bigint(20) unsigned NOT NULL,
+  task_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  note_id bigint(20) unsigned NOT NULL DEFAULT 0,
   user_id bigint(20) unsigned NOT NULL DEFAULT 0,
   kind varchar(8) NOT NULL DEFAULT 'comment',
   body text NOT NULL,
   created_at datetime NOT NULL,
   PRIMARY KEY  (id),
-  KEY task_id (task_id)
+  KEY task_id (task_id),
+  KEY note_id (note_id)
 ) $c;");
         dbDelta('CREATE TABLE ' . self::notes() . " (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   day date NOT NULL,
   user_id bigint(20) unsigned NOT NULL DEFAULT 0,
   private tinyint(1) NOT NULL DEFAULT 0,
+  status varchar(12) NOT NULL DEFAULT '',
+  cost decimal(12,2) NULL,
+  done_at datetime NULL,
   body text NOT NULL,
   created_at datetime NOT NULL,
   updated_at datetime NOT NULL,

@@ -6,7 +6,7 @@ $commands = [$new('Νέα εργασία', ['v' => 'tasks', 'new' => 'task'], '�
 $commands[0]['task'] = ['kind' => 'task'];
 $commands[1]['task'] = ['kind' => 'appointment'];
 $go = static function (string $t, array $to, string $h = '', string $hash = '') use (&$commands) { $commands[] = ['g' => 'Σελίδες', 't' => $t, 'h' => $h, 'u' => App::url($to) . $hash]; };
-$go('Αρχική', []); $go('Ημερολόγιο', ['v' => 'calendar']); $go('Εργασίες', ['v' => 'tasks']); $go('Οι εργασίες μου', ['v' => 'tasks', 'who' => 'me']); $go('Πελάτες', ['v' => 'clients']); $go('Ανανεώσεις υπηρεσιών', ['v' => 'renewals']); $go('Κατάλογος υπηρεσιών', ['v' => 'catalog']);
+$go('Αρχική', []); $go('Ημερολόγιο', ['v' => 'calendar']); $go('Εργασίες', ['v' => 'tasks']); $go('Οι εργασίες μου', ['v' => 'tasks', 'who' => 'me']); $go('Αρχείο εργασιών', ['v' => 'tasks', 'show' => 'log'], 'τι έγινε και τι εκκρεμεί'); $go('Πελάτες', ['v' => 'clients']); $go('Ανανεώσεις υπηρεσιών', ['v' => 'renewals']); $go('Κατάλογος υπηρεσιών', ['v' => 'catalog']);
 $go('Προσφορές', ['v' => 'offers']); $go('Πακέτα', ['v' => 'packages']); $go('Συντήρηση', ['v' => 'contracts']); $go('Πλάνα', ['v' => 'plans']); $go('Αιτήματα', ['v' => 'estimates']); $go('Documentation', ['v' => 'help'], 'οδηγίες χρήσης'); $go('Changelog', ['v' => 'changelog']);
 if (App::can_configure()) {
     $go('Στατιστικά', ['v' => 'stats']);

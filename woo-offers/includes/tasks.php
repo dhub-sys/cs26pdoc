@@ -15,11 +15,14 @@ final class Tasks
     /** Repetitions exist as separate rows this many days ahead. */
     const AHEAD = 120;
 
+    /** Colour of a status. */
+    const TONES = ['todo' => 'todo', 'doing' => 'sent', 'waiting' => 'warn', 'done' => 'accepted', 'cancelled' => 'draft'];
+
     public static function is_open(array $t): bool { return in_array($t['status'], ['todo', 'doing', 'waiting'], true); }
 
     // ---- Reading ----
 
-    /** Filters: id, client, who (user id or 'none'), open, status, kind, q, from + to, since (of finished ones), limit. */
+    /** With log, for the archive: newest first, also searches the answers, and an operator is also who answered. Filters: id, client, who (user id or 'none'), open, status, kind, q, from + to, since (of finished ones), limit. */
     public static function query(array $f): array
     {
         global $wpdb;
@@ -37,8 +40,17 @@ final class Tasks
         if (($f['who'] ?? '') === 'none') {
             $where[] = 'NOT EXISTS (SELECT 1 FROM ' . Install::assignees() . ' a WHERE a.task_id=t.id)';
         } elseif (!empty($f['who'])) {
-            $where[] = 'EXISTS (SELECT 1 FROM ' . Install::assignees() . ' a WHERE a.task_id=t.id AND a.user_id=%d)';
-            $args[] = (int) $f['who'];
+            $where[] = '(EXISTS (SELECT 1 FROM ' . Install::assignees() . ' a WHERE a.task_id=t.id AND a.user_id=%d)' . (empty($f['log']) ? ')' : ' OR EXISTS (SELECT 1 FROM ' . Install::comments() . " m WHERE m.task_id=t.id AND m.kind='comment' AND m.user_id=%d))");
+            array_push($args, (int) $f['who'], ...(empty($f['log']) ? [] : [(int) $f['who']]));
+        }
+        $date = 'DATE(COALESCE(t.done_at,t.day,t.due,t.created_at))';
+        if (!empty($f['log'])) {
+            foreach (['after' => '>=', 'before' => '<='] as $k => $op) {
+                if (!empty($f[$k])) {
+                    $where[] = "$date $op %s";
+                    $args[] = $f[$k];
+                }
+            }
         }
         if (!empty($f['from'])) {
             // Without a place in the calendar, a task shows on its deadline.
@@ -47,11 +59,11 @@ final class Tasks
         }
         if (($f['q'] ?? '') !== '') {
             $like = '%' . $wpdb->esc_like($f['q']) . '%';
-            $where[] = '(t.title LIKE %s OR t.description LIKE %s OR t.location LIKE %s OR c.name LIKE %s)';
-            array_push($args, $like, $like, $like, $like);
+            $where[] = '(t.title LIKE %s OR t.description LIKE %s OR t.location LIKE %s OR c.name LIKE %s' . (empty($f['log']) ? ')' : ' OR EXISTS (SELECT 1 FROM ' . Install::comments() . " m WHERE m.task_id=t.id AND m.kind='comment' AND m.body LIKE %s))");
+            array_push($args, $like, $like, $like, $like, ...(empty($f['log']) ? [] : [$like]));
         }
         $args[] = (int) ($f['limit'] ?? 1000);
-        $order = in_array($f['status'] ?? '', ['done', 'cancelled'], true) ? 't.done_at DESC, t.id DESC' : 'COALESCE(t.day,t.due) IS NULL, COALESCE(t.day,t.due), t.time, t.priority DESC, t.id';
+        $order = !empty($f['log']) ? "$date DESC, t.id DESC" : (in_array($f['status'] ?? '', ['done', 'cancelled'], true) ? 't.done_at DESC, t.id DESC' : 'COALESCE(t.day,t.due) IS NULL, COALESCE(t.day,t.due), t.time, t.priority DESC, t.id');
         $rows = $wpdb->get_results($wpdb->prepare('SELECT t.*, COALESCE(c.name,\'\') client FROM ' . Install::tasks() . ' t LEFT JOIN ' . Install::clients() . ' c ON c.id=t.client_id WHERE ' . implode(' AND ', $where) . " ORDER BY $order LIMIT %d", $args), ARRAY_A);
         if (!$rows) {
             return [];
@@ -69,6 +81,7 @@ final class Tasks
         foreach (['id', 'client_id', 'priority', 'minutes', 'series', 'remind', 'spent', 'logged', 'reminded', 'created_by'] as $k) {
             $r[$k] = (int) $r[$k];
         }
+        $r['cost'] = $r['cost'] === null ? null : (float) $r['cost'];
         $r['day'] = (string) $r['day'];
         $r['due'] = (string) $r['due'];
         $r['users'] = $users;
@@ -325,15 +338,16 @@ final class Tasks
         self::changed($t, self::find($id));
     }
 
-    /** Closes a task and, when asked, enters its time in the contract or the package it belongs to. */
+    /** Status, answer and cost of a task. One that is done also takes its time and, when asked, enters it in the contract or the package it belongs to. */
     public static function finish(array $in): string
     {
         global $wpdb;
         $t = self::find(absint($in['id'] ?? 0));
+        $status = is_string($in['status'] ?? null) && isset(self::STATUSES[$in['status']]) ? $in['status'] : 'done';
         $spent = (int) Offer::clamp($in['minutes'] ?? 0, 0, 100000);
         $note = Plans::long($in['note'] ?? '');
-        $said = 'Η εργασία ολοκληρώθηκε.';
-        if (!empty($in['log']) && !$t['logged'] && self::loggable($t['doc'])) {
+        $said = $status === 'done' ? 'Η εργασία ολοκληρώθηκε.' : 'Αποθηκεύτηκε.';
+        if ($status === 'done' && !empty($in['log']) && !$t['logged'] && self::loggable($t['doc'])) {
             [$kind, $doc] = explode(':', $t['doc']);
             $work = ['work_date' => Packages::date($in['date'] ?? '') ?: wp_date('Y-m-d'), 'title' => $t['title'], 'description' => $note, 'place' => $t['place'], 'minutes' => $spent, 'category' => $t['category'], 'status' => 'done', 'travel' => 1];
             // First the mark, so that two clicks do not enter the work twice.
@@ -356,9 +370,35 @@ final class Tasks
         if ($note !== '') {
             self::log($t['id'], $note, 'comment');
         }
-        $wpdb->update(Install::tasks(), ['spent' => $spent], ['id' => $t['id']]);
-        self::status($t['id'], 'done');
+        // Whoever starts or finishes work that nobody had, has taken it on.
+        if (!$t['users'] && in_array($status, ['doing', 'done'], true) && Team::get(get_current_user_id())['id']) {
+            self::assign($t['id'], [get_current_user_id()]);
+            self::log($t['id'], 'Ανέλαβε την εργασία');
+        }
+        $row = ($status === 'done' ? ['spent' => $spent] : []) + self::cost($in, $t['cost'], static fn($text) => self::log($t['id'], $text));
+        if ($row) {
+            $wpdb->update(Install::tasks(), $row, ['id' => $t['id']]);
+        }
+        self::status($t['id'], $status);
+        if ($note !== '' || $status !== $t['status']) {
+            $t = self::find($t['id']);
+            self::notify(array_unique(array_merge($t['users'], [$t['created_by']])), ($status !== 'todo' ? self::STATUSES[$status] : 'Απάντηση') . ': ' . $t['title'], Team::get(get_current_user_id())['name'] . ' – ' . self::STATUSES[$status] . ($note !== '' ? ":\n" . $note : '') . ($t['cost'] !== null ? "\nΣυνολικό κόστος: " . Offer::money($t['cost']) : ''), $t);
+        }
         return $said;
+    }
+
+    /** Column for the cost, when the form carries it; a change is kept in the history. Empty means no cost. */
+    public static function cost(array $in, ?float $old, callable $log): array
+    {
+        if (!array_key_exists('cost', $in)) {
+            return [];
+        }
+        $new = is_scalar($in['cost']) && (string) $in['cost'] !== '' ? round(Offer::clamp($in['cost'], 0, 9999999), 2) : null;
+        if ($new === $old) {
+            return [];
+        }
+        $log($new === null ? 'Αφαιρέθηκε το κόστος' : 'Κόστος: ' . Offer::money($new));
+        return ['cost' => $new];
     }
 
     public static function loggable(string $doc): bool { return (bool) preg_match('/^(contract|package):\d+$/', $doc); }

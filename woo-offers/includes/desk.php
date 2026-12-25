@@ -77,6 +77,11 @@ final class Desk
                 self::range($in);
             case 'note_save':
                 App::json(['ok' => true, 'id' => Notes::save($in)]);
+            case 'note_get':
+                App::json(['note' => Notes::get($id)]);
+            case 'note_answer':
+                Notes::answer($in);
+                App::json(['ok' => true, 'said' => 'Αποθηκεύτηκε.']);
             case 'note_delete':
                 Notes::delete($id);
                 break;
@@ -146,7 +151,7 @@ final class Desk
                     $go(['v' => 'clients']);
                 }
                 return ['client' => $c, 'docs' => $id ? Clients::docs($id) : [], 'services' => $id ? Services::query(['client' => $id]) : [], 'payments' => $id ? Services::payments($id) : [], 'catalog' => Services::catalog(),
-                    'tasks' => $id ? Tasks::condense(Tasks::query(['client' => $id, 'open' => 1])) : [], 'done' => $id ? Tasks::query(['client' => $id, 'status' => 'done', 'limit' => 50]) : []];
+                    'tasks' => $id ? Tasks::condense(Tasks::query(['client' => $id, 'open' => 1])) : [], 'done' => $id ? Archive::query(['client' => $id, 'status' => 'closed']) : []];
             case 'renewals':
                 $w = $param('w');
                 $w = isset(Services::WINDOWS[$w]) ? $w : '30';
@@ -163,10 +168,15 @@ final class Desk
             case 'calendar':
                 return [];
             case 'tasks':
-                $f = ['who' => $param('who') ?: 'all', 'kind' => $param('kind'), 'q' => $param('q'), 'show' => $param('show') === 'done' ? 'done' : ($param('show') === 'board' ? 'board' : 'open')];
+                $f = ['who' => $param('who') ?: 'all', 'kind' => $param('kind'), 'q' => $param('q'), 'show' => ['done' => 'log', 'log' => 'log', 'board' => 'board'][$param('show')] ?? 'open'];
                 $q = ['who' => $f['who'] === 'me' ? get_current_user_id() : ($f['who'] === 'none' ? 'none' : absint($f['who'])), 'kind' => isset(Tasks::KINDS[$f['kind']]) ? $f['kind'] : '', 'q' => $f['q']];
-                $q += ['open' => ['open' => 1], 'done' => ['status' => 'done', 'limit' => 200], 'board' => ['since' => Services::plus(-14) . ' 00:00:00']][$f['show']];
-                return ['filter' => $f, 'tasks' => Tasks::condense(Tasks::query($q))];
+                if ($f['show'] === 'log') {
+                    $f += ['status' => isset(Archive::SHOW[$param('status')]) ? $param('status') : '', 'after' => Packages::date($param('after')), 'before' => Packages::date($param('before'))];
+                    $q['kind'] = $q['kind'] ?: ($f['kind'] === 'note' ? 'note' : '');
+                    return ['filter' => $f, 'tasks' => [], 'log' => Archive::query($q + array_intersect_key($f, ['status' => 1, 'after' => 1, 'before' => 1]) + ['page' => (int) $param('p')])];
+                }
+                $q += ['open' => ['open' => 1], 'board' => ['since' => Services::plus(-14) . ' 00:00:00']][$f['show']];
+                return ['filter' => $f, 'tasks' => Tasks::condense(Tasks::query($q)), 'notes' => $f['show'] === 'open' && $q['kind'] === '' ? Archive::query(['kind' => 'note', 'status' => 'open', 'who' => $q['who'], 'q' => $q['q']]) : null];
             case 'stats':
                 if (!App::can_configure()) {
                     $go();
