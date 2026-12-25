@@ -19,7 +19,7 @@ $terms = array_intersect_key($p, array_flip(Packages::TERMS)) + ['hourly' => $id
 <?php if ($locked): ?><input type="hidden" name="plan_id" value="<?php echo (int) $p['plan_id']; ?>"><?php endif; ?>
 <?php $in('number', 'Αρ. πακέτου', $p['number'], 'maxlength="60"'); $in('start_date', 'Ημερομηνία αγοράς / έναρξης', $p['start_date'], 'type="date" required'); ?>
 <label class="wo-field"><span>Κατάσταση</span><select name="status"><?php foreach (Packages::STATUSES as $k => $l): ?><option value="<?php echo $k; ?>"<?php selected($p['status'], $k); ?>><?php echo esc_html($l); ?></option><?php endforeach; ?></select></label>
-<?php $in('title', 'Τίτλος πακέτου (προαιρετικό)', $p['title'], 'maxlength="191" placeholder="Αν μείνει κενό: το όνομα του πλάνου"'); $in('covers', 'Καλύπτει (websites / υπηρεσίες)', $p['covers'], 'maxlength="500"'); $in('vat_rate', 'ΦΠΑ (%)', $p['vat_rate'], 'type="number" min="0" max="100" step="0.01"'); ?></div>
+<?php $in('title', 'Τίτλος πακέτου (προαιρετικό)', $p['title'], 'maxlength="191" placeholder="Αν μείνει κενό: το όνομα του πλάνου"'); $in('covers', 'Καλύπτει (υπολογιστές / υπηρεσίες)', $p['covers'], 'maxlength="500"'); $in('vat_rate', 'ΦΠΑ (%)', $p['vat_rate'], 'type="number" min="0" max="100" step="0.01"'); ?></div>
 <?php if ($id): ?><p class="wo-hint">Όροι του πακέτου (προ ΦΠΑ): <?php echo esc_html(Plans::MODES[$p['mode']] . ' · ' . Plans::terms($p)); ?></p><?php endif; ?>
 <label class="wo-field"><span>Περιγραφή (εμφανίζεται στο PDF)</span><textarea name="description" rows="3" placeholder="Αν μείνει κενό, παίρνει την περιγραφή του πλάνου."><?php echo esc_textarea($p['description']); ?></textarea></label>
 <h3>Πελάτης</h3><div class="wo-grid"><?php

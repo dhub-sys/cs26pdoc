@@ -3,7 +3,7 @@ namespace WooOffers;
 
 defined('ABSPATH') || exit;
 
-/** Services of customers that are renewed: hosting, domains, licences. Prices are net, payments include VAT. */
+/** Services of customers that are renewed: software licences, subscriptions. Prices are net, payments include VAT. */
 final class Services
 {
     const STATUSES = ['active' => 'Ενεργή', 'paused' => 'Σε παύση', 'ended' => 'Έληξε οριστικά'];
