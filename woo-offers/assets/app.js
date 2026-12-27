@@ -429,6 +429,11 @@
     });
     setForm.addEventListener('input', touch); setForm.addEventListener('change', touch);
     var values = function () { var d = collect(setForm); d.banks = $$('.wo-bank', banks).map(function (b) { var o = {}; $$('[data-b]', b).forEach(function (i) { o[i.dataset.b] = i.value; }); return o; }); return d; };
+    $('#wo-ip-add').addEventListener('click', function (e) {
+      var f = setForm.elements.ip_list, ip = e.target.dataset.ip;
+      if (f.value.split('\n').some(function (l) { return l.replace(/#.*/, '').trim() === ip; })) { toast('Υπάρχει ήδη στη λίστα.'); return; }
+      f.value = (f.value.trim() ? f.value.trim() + '\n' : '') + ip; touch();
+    });
     // Cover thumbnails follow the colours as they are picked.
     var covers = $('.wo-covers'), tint = function (c) { return '#' + [1, 3, 5].map(function (i) { return ('0' + Math.round(255 - (255 - parseInt(c.substr(i, 2), 16)) * 0.22).toString(16)).slice(-2); }).join(''); };
     var paint = function () { var a = setForm.elements.accent.value; covers.style.setProperty('--c-a', a); covers.style.setProperty('--c-t', tint(a)); covers.style.setProperty('--c-o', setForm.elements.on_accent.value); };

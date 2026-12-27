@@ -56,12 +56,6 @@ final class Auth
 
     // ---- Counters ------------------------------------------------------------------------------
 
-    private static function ip(): string
-    {
-        // Behind a proxy that does not restore the visitor address, use this filter.
-        return (string) apply_filters('woo_offers_client_ip', $_SERVER['REMOTE_ADDR'] ?? '');
-    }
-
     private static function hit(string $what, int $ttl = self::WINDOW): void { self::insert('hit', hash('sha256', $what), 0, $ttl); }
 
     private static function hits(string $what): int
@@ -103,7 +97,7 @@ final class Auth
         $wpdb->query($wpdb->prepare('DELETE FROM ' . Install::auth() . ' WHERE expires<%d', time()));
         $login = trim((string) ($post['log'] ?? ''));
         $pass = (string) ($post['pwd'] ?? '');
-        $ip = 'ip:' . self::ip();
+        $ip = 'ip:' . IpAllow::ip();
         $name = 'login:' . mb_strtolower($login);
         if (!self::configured()) {
             return 'setup';
@@ -128,6 +122,9 @@ final class Auth
             self::hit($ip);
             self::hit($name);
             return 'bad';
+        }
+        if (!IpAllow::allowed($user)) {
+            return 'ip';
         }
         $raw = bin2hex(random_bytes(32));
         self::insert('pending', hash('sha256', $raw), $user->ID, self::PENDING_TTL);

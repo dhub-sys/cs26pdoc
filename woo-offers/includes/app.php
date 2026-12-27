@@ -16,6 +16,7 @@ final class App
         'code_expired' => 'Ο κωδικός δεν ισχύει πλέον. Ζήτησε νέο κωδικό.',
         'wait' => 'Περίμενε λίγο πριν ζητήσεις νέο κωδικό.',
         'mail' => 'Το email με τον κωδικό δεν στάλθηκε. Έλεγξε τις ρυθμίσεις email του site.',
+        'ip' => 'Ο λογαριασμός σου δεν συνδέεται από αυτή τη διεύθυνση IP. Μίλησε με τον διαχειριστή.',
         'new' => 'Στείλαμε νέο κωδικό στο email σου.',
     ];
 
@@ -73,6 +74,9 @@ final class App
         // The app has its own sign-in: a WordPress login in the same browser gives no access.
         wp_set_current_user(0);
         $user = Auth::user();
+        if (!IpAllow::allowed($user) && !($user && $post && $action === 'logout')) {
+            self::denied($user);
+        }
         if (!$user) {
             self::guest($post, $action);
         }
@@ -113,6 +117,15 @@ final class App
         }
         $host = parse_url($origin, PHP_URL_HOST);
         return $host && strcasecmp($host, (string) preg_replace('/:\d+$/', '', $_SERVER['HTTP_HOST'] ?? '')) === 0;
+    }
+
+    private static function denied(?\WP_User $user): void
+    {
+        if (isset($_SERVER['HTTP_X_WO_TOKEN'])) {
+            self::json(['error' => 'Η εφαρμογή δεν ανοίγει από αυτή τη διεύθυνση IP (' . IpAllow::ip() . ').'], 403);
+        }
+        self::view('denied', ['user' => $user], 403);
+        exit;
     }
 
     private static function guest(bool $post, string $action): void
@@ -274,7 +287,11 @@ final class App
                         self::output(Pdf::sample_cover(), 'cover.pdf', false);
                     }
                     if ($action === 'settings') {
+                        $ips = isset($in['ip_list']) ? IpAllow::clean(['list' => $in['ip_list'], 'scope' => $in['ip_scope'] ?? ''], true) : null;
                         Settings::save($in);
+                        if ($ips) {
+                            update_option(IpAllow::OPTION, $ips);
+                        }
                         self::json(['ok' => true]);
                     }
                     if ($action === 'upload') {
@@ -419,9 +436,9 @@ final class App
 
     public static function asset(string $file): string { return plugins_url('assets/' . $file, WOO_OFFERS_FILE) . '?v=' . VERSION; }
 
-    public static function view(string $name, array $data = []): void
+    public static function view(string $name, array $data = [], int $status = 200): void
     {
-        status_header(200);
+        status_header($status);
         header('Content-Type: text/html; charset=utf-8');
         extract($data, EXTR_SKIP);
         require WOO_OFFERS_DIR . 'templates/' . $name . '.php';
