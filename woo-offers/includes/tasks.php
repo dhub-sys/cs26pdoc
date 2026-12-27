@@ -7,8 +7,14 @@ defined('ABSPATH') || exit;
 final class Tasks
 {
     const KINDS = ['task' => 'Εργασία', 'appointment' => 'Ραντεβού'];
-    const STATUSES = ['todo' => 'Προς εκτέλεση', 'doing' => 'Σε εξέλιξη', 'waiting' => 'Σε αναμονή', 'done' => 'Ολοκληρώθηκε', 'cancelled' => 'Ακυρώθηκε'];
-    const OPEN = "('todo','doing','waiting')";
+    const STATUSES = ['todo' => 'Προς υλοποίηση', 'doing' => 'Σε εξέλιξη', 'waiting' => 'Σε αναμονή', 'confirmed' => 'Επιβεβαιώθηκε', 'postponed' => 'Αναβάλλεται', 'done' => 'Ολοκληρώθηκε', 'noshow' => 'Δεν προσήλθε', 'cancelled' => 'Ακυρώθηκε'];
+    /** The statuses to choose from; an appointment calls some of them differently. */
+    const CHOICE = [
+        'task' => ['todo' => self::STATUSES['todo'], 'doing' => self::STATUSES['doing'], 'waiting' => self::STATUSES['waiting'], 'postponed' => self::STATUSES['postponed'], 'done' => self::STATUSES['done'], 'cancelled' => self::STATUSES['cancelled']],
+        'appointment' => ['todo' => 'Προγραμματισμένο', 'confirmed' => self::STATUSES['confirmed'], 'postponed' => 'Αναβλήθηκε', 'done' => 'Πραγματοποιήθηκε', 'noshow' => self::STATUSES['noshow'], 'cancelled' => self::STATUSES['cancelled']],
+    ];
+    const CLOSED = ['done', 'cancelled', 'noshow'];
+    const OPEN = "('todo','doing','waiting','confirmed','postponed')";
     const PRIORITIES = [0 => 'Χαμηλή', 1 => 'Κανονική', 2 => 'Υψηλή', 3 => 'Επείγον'];
     const REPEAT = ['day' => 'Κάθε ημέρα', 'workday' => 'Κάθε εργάσιμη (Δευ–Παρ)', 'week' => 'Κάθε εβδομάδα', 'month' => 'Κάθε μήνα', 'year' => 'Κάθε χρόνο'];
     const REMIND = [0 => 'Χωρίς υπενθύμιση', 15 => '15 λεπτά πριν', 30 => '30 λεπτά πριν', 60 => '1 ώρα πριν', 120 => '2 ώρες πριν', 1440 => '1 ημέρα πριν', 2880 => '2 ημέρες πριν', 10080 => '1 εβδομάδα πριν'];
@@ -16,9 +22,14 @@ final class Tasks
     const AHEAD = 120;
 
     /** Colour of a status. */
-    const TONES = ['todo' => 'todo', 'doing' => 'sent', 'waiting' => 'warn', 'done' => 'accepted', 'cancelled' => 'draft'];
+    const TONES = ['todo' => 'todo', 'doing' => 'sent', 'waiting' => 'warn', 'confirmed' => 'sent', 'postponed' => 'later', 'done' => 'accepted', 'noshow' => 'warn', 'cancelled' => 'rejected'];
 
-    public static function is_open(array $t): bool { return in_array($t['status'], ['todo', 'doing', 'waiting'], true); }
+    /** True while a change is saved that its writer wants to keep quiet about. */
+    private static bool $quiet = false;
+
+    public static function is_open(array $t): bool { return !in_array($t['status'], self::CLOSED, true); }
+
+    public static function label(array $t): string { return self::CHOICE[$t['kind'] ?? 'task'][$t['status']] ?? self::STATUSES[$t['status']]; }
 
     // ---- Reading ----
 
@@ -28,7 +39,7 @@ final class Tasks
         global $wpdb;
         $where = ['1=1'];
         $args = [];
-        foreach (['id' => 't.id=%d', 'client' => 't.client_id=%d', 'doc' => 't.doc=%s', 'status' => 't.status=%s', 'kind' => 't.kind=%s', 'since' => "(t.status IN ('todo','doing','waiting') OR t.done_at>=%s)"] as $k => $sql) {
+        foreach (['id' => 't.id=%d', 'client' => 't.client_id=%d', 'doc' => 't.doc=%s', 'status' => 't.status=%s', 'kind' => 't.kind=%s', 'since' => '(t.status IN ' . self::OPEN . ' OR t.done_at>=%s)'] as $k => $sql) {
             if (!empty($f[$k])) {
                 $where[] = $sql;
                 $args[] = $f[$k];
@@ -57,13 +68,12 @@ final class Tasks
             $where[] = 'COALESCE(t.day,t.due) BETWEEN %s AND %s';
             array_push($args, $f['from'], $f['to']);
         }
-        if (($f['q'] ?? '') !== '') {
-            $like = '%' . $wpdb->esc_like($f['q']) . '%';
-            $where[] = '(t.title LIKE %s OR t.description LIKE %s OR t.location LIKE %s OR c.name LIKE %s' . (empty($f['log']) ? ')' : ' OR EXISTS (SELECT 1 FROM ' . Install::comments() . " m WHERE m.task_id=t.id AND m.kind='comment' AND m.body LIKE %s))");
-            array_push($args, $like, $like, $like, $like, ...(empty($f['log']) ? [] : [$like]));
+        foreach (Archive::words($f['q'] ?? '') as $like) {
+            $where[] = '(t.title LIKE %s OR t.description LIKE %s OR t.location LIKE %s OR t.contact_name LIKE %s OR t.contact_phone LIKE %s OR c.name LIKE %s' . (empty($f['log']) ? ')' : ' OR EXISTS (SELECT 1 FROM ' . Install::comments() . " m WHERE m.task_id=t.id AND m.kind='comment' AND m.body LIKE %s))");
+            array_push($args, ...array_fill(0, empty($f['log']) ? 6 : 7, $like));
         }
         $args[] = (int) ($f['limit'] ?? 1000);
-        $order = !empty($f['log']) ? "$date DESC, t.id DESC" : (in_array($f['status'] ?? '', ['done', 'cancelled'], true) ? 't.done_at DESC, t.id DESC' : 'COALESCE(t.day,t.due) IS NULL, COALESCE(t.day,t.due), t.time, t.priority DESC, t.id');
+        $order = !empty($f['log']) ? "$date DESC, t.id DESC" : (in_array($f['status'] ?? '', self::CLOSED, true) ? 't.done_at DESC, t.id DESC' : 'COALESCE(t.day,t.due) IS NULL, COALESCE(t.day,t.due), t.time, t.priority DESC, t.id');
         $rows = $wpdb->get_results($wpdb->prepare('SELECT t.*, COALESCE(c.name,\'\') client FROM ' . Install::tasks() . ' t LEFT JOIN ' . Install::clients() . ' c ON c.id=t.client_id WHERE ' . implode(' AND ', $where) . " ORDER BY $order LIMIT %d", $args), ARRAY_A);
         if (!$rows) {
             return [];
@@ -124,7 +134,7 @@ final class Tasks
     public static function history(int $id): array
     {
         global $wpdb;
-        return array_map(static fn($r) => ['who' => Team::get((int) $r['user_id'])['name'], 'kind' => $r['kind'], 'body' => $r['body'], 'at' => wp_date('d/m H:i', get_gmt_from_date($r['created_at'], 'U'))],
+        return array_map(static fn($r) => ['id' => (int) $r['id'], 'user' => (int) $r['user_id'], 'who' => Team::get((int) $r['user_id'])['name'], 'kind' => $r['kind'], 'body' => $r['body'], 'at' => wp_date('d/m/Y H:i', get_gmt_from_date($r['created_at'], 'U'))],
             $wpdb->get_results($wpdb->prepare('SELECT * FROM ' . Install::comments() . ' WHERE task_id=%d ORDER BY id', $id), ARRAY_A));
     }
 
@@ -152,9 +162,13 @@ final class Tasks
         $old = $id ? self::find($id) : null;
         $pick = static fn(string $k, array $of, $default) => is_scalar($in[$k] ?? null) && isset($of[$in[$k]]) ? $in[$k] : $default;
         $time = is_string($in['time'] ?? null) && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $in['time']) ? $in['time'] : '';
-        $row = ['kind' => $pick('kind', self::KINDS, 'task'), 'title' => Plans::text($in['title'] ?? ''), 'description' => Plans::long($in['description'] ?? ''), 'status' => $pick('status', self::STATUSES, 'todo'), 'priority' => (int) $pick('priority', self::PRIORITIES, 1),
-            'category' => $pick('category', Contracts::CATEGORIES, 'other'), 'place' => Plans::place($in['place'] ?? ''), 'location' => Plans::text($in['location'] ?? ''), 'day' => Packages::date($in['day'] ?? '') ?: null, 'time' => $time, 'minutes' => (int) Offer::clamp($in['minutes'] ?? 0, 0, 10080),
+        $row = ['kind' => $pick('kind', self::KINDS, 'task'), 'title' => Plans::text($in['title'] ?? ''), 'description' => Plans::long($in['description'] ?? ''), 'status' => $pick('status', self::STATUSES, $old['status'] ?? 'todo'), 'priority' => (int) $pick('priority', self::PRIORITIES, 1),
+            'category' => $pick('category', Contracts::CATEGORIES, 'other'), 'place' => Plans::place($in['place'] ?? ''), 'location' => Plans::text($in['location'] ?? ''), 'contact_name' => Plans::text($in['contact_name'] ?? ''), 'contact_phone' => Plans::text($in['contact_phone'] ?? '', 60), 'day' => Packages::date($in['day'] ?? '') ?: null, 'time' => $time, 'minutes' => (int) Offer::clamp($in['minutes'] ?? 0, 0, 10080),
             'due' => Packages::date($in['due'] ?? '') ?: null, 'remind' => (int) $pick('remind', self::REMIND, 0)];
+        // A task that becomes an appointment, or the reverse, starts again when its status does not exist there.
+        if ($old && $old['kind'] !== $row['kind'] && !isset(self::CHOICE[$row['kind']][$row['status']])) {
+            $row['status'] = 'todo';
+        }
         if ($row['title'] === '') {
             throw new \RuntimeException('Συμπληρώστε τι πρέπει να γίνει.');
         }
@@ -181,7 +195,7 @@ final class Tasks
             $rule = implode(':', [$rule, (int) Offer::clamp($in['every'] ?? 1, 1, 60), (int) substr($row['day'], 8), $until]);
         }
         $row['updated_at'] = $now = current_time('mysql');
-        $row['done_at'] = in_array($row['status'], ['done', 'cancelled'], true) ? ($old['done_at'] ?? null ?: $now) : null;
+        $row['done_at'] = in_array($row['status'], self::CLOSED, true) ? ($old['done_at'] ?? null ?: $now) : null;
         $following = !$old || !$old['series'] || ($in['scope'] ?? '') === 'next';
         if ($old) {
             if ($old['day'] !== (string) $row['day'] || $old['time'] !== $row['time'] || $old['due'] !== (string) $row['due'] || $old['remind'] !== $row['remind']) {
@@ -207,16 +221,16 @@ final class Tasks
             self::extend($id);
         }
         $t = self::find($id);
+        self::$quiet = isset($in['notify']) && !$in['notify'];
         self::changed($old, $t);
+        self::$quiet = false;
         return $t;
     }
 
     /** Customer and document of a task; a document brings its customer along. */
     private static function belongs(array $in): array
     {
-        $client = Clients::find(absint($in['client_id'] ?? 0));
-        $name = Plans::text($in['client'] ?? '');
-        $id = $name === '' ? 0 : ($client && $client['name'] === $name ? $client['id'] : Clients::match(['name' => $name]));
+        $id = Clients::named($in);
         $doc = is_string($in['doc'] ?? null) ? $in['doc'] : '';
         $d = self::doc_labels([$doc])[$doc] ?? null;
         if (!$d || ($id && $d['client'] !== $id)) {
@@ -256,7 +270,7 @@ final class Tasks
         $names = static fn(array $u): string => implode(', ', array_map(static fn($i) => Team::get($i)['name'], $u)) ?: 'κανέναν';
         if ($old) {
             if ($old['status'] !== $t['status']) {
-                self::log($t['id'], 'Κατάσταση: ' . self::STATUSES[$t['status']]);
+                self::log($t['id'], 'Κατάσταση: ' . self::label($t));
             }
             if ($old['users'] !== $t['users']) {
                 self::log($t['id'], 'Ανάθεση σε ' . $names($t['users']));
@@ -275,7 +289,7 @@ final class Tasks
     /** Message to operators, never to the one who made the change. A failed message does not undo the work. */
     private static function notify(array $users, string $subject, string $lead, array $t): void
     {
-        if (!Settings::get('task_mail')) {
+        if (self::$quiet || !Settings::get('task_mail')) {
             return;
         }
         foreach (array_diff($users, [get_current_user_id()]) as $u) {
@@ -300,7 +314,19 @@ final class Tasks
     public static function text(array $t): string
     {
         return implode("\n", array_filter([$t['title'], 'Πότε: ' . self::when($t) . ($t['minutes'] ? ' (' . Packages::hm($t['minutes']) . ')' : ''), $t['day'] !== '' && $t['due'] !== '' ? 'Προθεσμία: ' . Offer::dmy($t['due']) : '', $t['client'] !== '' ? 'Πελάτης: ' . $t['client'] : '',
-            $t['location'] !== '' ? 'Τόπος: ' . $t['location'] : '', $t['priority'] > 1 ? 'Προτεραιότητα: ' . self::PRIORITIES[$t['priority']] : '', $t['description'] !== '' ? "\n" . $t['description'] : '', "\n" . App::url(['v' => 'tasks', 'task' => $t['id']])]));
+            ($with = implode(' · ', array_filter([$t['contact_name'], $t['contact_phone']]))) !== '' ? 'Με: ' . $with : '',
+            $t['location'] !== '' ? 'Τοποθεσία: ' . $t['location'] : '', $t['priority'] > 1 ? 'Προτεραιότητα: ' . self::PRIORITIES[$t['priority']] : '', $t['description'] !== '' ? "\n" . $t['description'] : '', "\n" . self::url($t['id'])]));
+    }
+
+    public static function url(int $id): string { return App::url(['v' => 'calendar', 'item' => $id]); }
+
+    /** Takes back a comment; only the one who wrote it. */
+    public static function uncomment(int $id): void
+    {
+        global $wpdb;
+        if (!$wpdb->delete(Install::comments(), ['id' => $id, 'user_id' => get_current_user_id(), 'kind' => 'comment'])) {
+            throw new \RuntimeException('Το σχόλιο το διαγράφει μόνο όποιος το έγραψε.');
+        }
     }
 
     public static function comment(array $in): array
@@ -315,6 +341,19 @@ final class Tasks
         return $t;
     }
 
+    /** Postponed: with its reason and, if known, its new time. */
+    public static function postpone(int $id, string $day, string $time, string $note): void
+    {
+        self::find($id);
+        if ($day !== '') {
+            self::move($id, $day, $time);
+        }
+        if ($note !== '') {
+            self::log($id, $note, 'comment');
+        }
+        self::status($id, 'postponed');
+    }
+
     public static function status(int $id, string $status): void
     {
         global $wpdb;
@@ -322,7 +361,7 @@ final class Tasks
         if (!isset(self::STATUSES[$status]) || $status === $t['status']) {
             return;
         }
-        $wpdb->update(Install::tasks(), ['status' => $status, 'done_at' => in_array($status, ['done', 'cancelled'], true) ? current_time('mysql') : null, 'updated_at' => current_time('mysql')], ['id' => $id]);
+        $wpdb->update(Install::tasks(), ['status' => $status, 'done_at' => in_array($status, self::CLOSED, true) ? current_time('mysql') : null, 'updated_at' => current_time('mysql')], ['id' => $id]);
         self::changed($t, self::find($id));
     }
 
@@ -346,7 +385,8 @@ final class Tasks
         $status = is_string($in['status'] ?? null) && isset(self::STATUSES[$in['status']]) ? $in['status'] : 'done';
         $spent = (int) Offer::clamp($in['minutes'] ?? 0, 0, 100000);
         $note = Plans::long($in['note'] ?? '');
-        $said = $status === 'done' ? 'Η εργασία ολοκληρώθηκε.' : 'Αποθηκεύτηκε.';
+        $said = $status === 'done' && $t['kind'] === 'task' ? 'Η εργασία ολοκληρώθηκε.' : 'Αποθηκεύτηκε.';
+        $label = self::label(['status' => $status] + $t);
         if ($status === 'done' && !empty($in['log']) && !$t['logged'] && self::loggable($t['doc'])) {
             [$kind, $doc] = explode(':', $t['doc']);
             $work = ['work_date' => Packages::date($in['date'] ?? '') ?: wp_date('Y-m-d'), 'title' => $t['title'], 'description' => $note, 'place' => $t['place'], 'minutes' => $spent, 'category' => $t['category'], 'status' => 'done', 'travel' => 1];
@@ -382,7 +422,7 @@ final class Tasks
         self::status($t['id'], $status);
         if ($note !== '' || $status !== $t['status']) {
             $t = self::find($t['id']);
-            self::notify(array_unique(array_merge($t['users'], [$t['created_by']])), ($status !== 'todo' ? self::STATUSES[$status] : 'Απάντηση') . ': ' . $t['title'], Team::get(get_current_user_id())['name'] . ' – ' . self::STATUSES[$status] . ($note !== '' ? ":\n" . $note : '') . ($t['cost'] !== null ? "\nΣυνολικό κόστος: " . Offer::money($t['cost']) : ''), $t);
+            self::notify(array_unique(array_merge($t['users'], [$t['created_by']])), ($status !== 'todo' ? $label : 'Απάντηση') . ': ' . $t['title'], Team::get(get_current_user_id())['name'] . ' – ' . $label . ($note !== '' ? ":\n" . $note : '') . ($t['cost'] !== null ? "\nΣυνολικό κόστος: " . Offer::money($t['cost']) : ''), $t);
         }
         return $said;
     }
@@ -472,7 +512,7 @@ final class Tasks
             return null;
         }
         $now = current_time('mysql');
-        $row = array_intersect_key($t, array_flip(['kind', 'title', 'description', 'client_id', 'doc', 'priority', 'category', 'place', 'location', 'time', 'minutes', 'series', 'rule', 'remind', 'created_by']));
+        $row = array_intersect_key($t, array_flip(['kind', 'title', 'description', 'client_id', 'doc', 'priority', 'category', 'place', 'location', 'contact_name', 'contact_phone', 'time', 'minutes', 'series', 'rule', 'remind', 'created_by']));
         $due = $t['due'] !== '' ? gmdate('Y-m-d', strtotime($day . ' UTC') + strtotime($t['due'] . ' UTC') - strtotime($t['day'] . ' UTC')) : null;
         if (!$wpdb->insert(Install::tasks(), $row + ['status' => 'todo', 'day' => $day, 'due' => $due, 'created_at' => $now, 'updated_at' => $now])) {
             return null;
@@ -501,6 +541,30 @@ final class Tasks
     }
 
     // ---- Reminders ----
+
+    /** Open work of the signed-in person: [today, from earlier days]. */
+    public static function waiting_for_me(): array
+    {
+        global $wpdb;
+        $today = wp_date('Y-m-d');
+        $r = $wpdb->get_row($wpdb->prepare('SELECT SUM(COALESCE(LEAST(t.day,t.due),t.day,t.due)<%s) late, COUNT(*) n FROM ' . Install::tasks() . ' t JOIN ' . Install::assignees() . ' a ON a.task_id=t.id AND a.user_id=%d WHERE t.status IN ' . self::OPEN . ' AND (t.day<=%s OR t.due<=%s)', $today, get_current_user_id(), $today, $today), ARRAY_A);
+        return [(int) $r['n'] - (int) $r['late'], (int) $r['late']];
+    }
+
+    private static function starts(array $t): int { return (new \DateTimeImmutable($t['day'] . ' ' . $t['time'], wp_timezone()))->getTimestamp(); }
+
+    /** For the alerts of the open page: what starts, or has its reminder, within a day. */
+    public static function alerts(): array
+    {
+        $out = [];
+        foreach (self::query(['open' => 1, 'who' => get_current_user_id(), 'from' => Services::plus(-1), 'to' => Services::plus(9)]) as $t) {
+            if ($t['day'] === '' || $t['time'] === '' || ($start = self::starts($t)) < time() - 900 || $start - $t['remind'] * 60 > time() + DAY_IN_SECONDS) {
+                continue;
+            }
+            $out[] = ['id' => $t['id'], 'title' => $t['title'], 'kind' => self::KINDS[$t['kind']], 'start' => $start, 'remind' => $t['remind'], 'when' => $t['time'], 'url' => self::url($t['id'])];
+        }
+        return $out;
+    }
 
     public static function remind(): void
     {

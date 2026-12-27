@@ -263,6 +263,8 @@ final class Install
   category varchar(12) NOT NULL DEFAULT 'other',
   place varchar(8) NOT NULL DEFAULT 'remote',
   location varchar(191) NOT NULL DEFAULT '',
+  contact_name varchar(191) NOT NULL DEFAULT '',
+  contact_phone varchar(60) NOT NULL DEFAULT '',
   day date NULL,
   time varchar(5) NOT NULL DEFAULT '',
   minutes int(10) unsigned NOT NULL DEFAULT 0,
@@ -307,6 +309,15 @@ final class Install
   day date NOT NULL,
   user_id bigint(20) unsigned NOT NULL DEFAULT 0,
   private tinyint(1) NOT NULL DEFAULT 0,
+  kind varchar(10) NOT NULL DEFAULT 'note',
+  title varchar(191) NOT NULL DEFAULT '',
+  contact_name varchar(191) NOT NULL DEFAULT '',
+  phone varchar(60) NOT NULL DEFAULT '',
+  email varchar(191) NOT NULL DEFAULT '',
+  client_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  assignee_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  followup date NULL,
+  pinned tinyint(1) NOT NULL DEFAULT 0,
   status varchar(12) NOT NULL DEFAULT '',
   cost decimal(12,2) NULL,
   done_at datetime NULL,
@@ -314,7 +325,8 @@ final class Install
   created_at datetime NOT NULL,
   updated_at datetime NOT NULL,
   PRIMARY KEY  (id),
-  KEY day (day)
+  KEY day (day),
+  KEY followup (followup)
 ) $c;");
         // One small table for OTP steps, sessions and failed-attempt counters.
         dbDelta('CREATE TABLE ' . self::auth() . " (

@@ -1,6 +1,7 @@
 <?php
 defined('ABSPATH') || exit;
-use WooOffers\{App, Auth, Desk, Estimates, Offer, Settings};
+use WooOffers\{App, Auth, Desk, Estimates, Offer, Settings, Tasks};
+[$due, $late] = Tasks::waiting_for_me();
 $title = (['overview' => 'Αρχική', 'calendar' => 'Ημερολόγιο', 'tasks' => 'Εργασίες', 'clients' => 'Πελάτες', 'client' => ($client['name'] ?? '') ?: 'Νέος πελάτης', 'renewals' => 'Ανανεώσεις', 'catalog' => 'Κατάλογος υπηρεσιών', 'stats' => 'Στατιστικά', 'help' => 'Documentation', 'changelog' => 'Changelog', 'offers' => 'Προσφορές', 'offer' => 'Προσφορά ' . ($offer['number'] ?? ''), 'settings' => 'Ρυθμίσεις', 'packages' => 'Πακέτα', 'package' => 'Πακέτο ' . ($package['number'] ?? ''), 'estimates' => 'Αιτήματα', 'estimate' => 'Αίτημα ' . ($estimate['number'] ?? ''), 'contracts' => 'Συντήρηση', 'contract' => 'Συμβόλαιο ' . ($contract['number'] ?? ''), 'plans' => 'Πλάνα', 'plan' => 'Πλάνο'][$view]) . ' – ' . Settings::get('company');
 [$nav, $tab] = Desk::place($view);
 $logo = Settings::logo_url('sidebar_logo');
@@ -9,7 +10,7 @@ if (!$logo) { $logo = Settings::logo_url('logo'); $white = true; }
 $initials = mb_strtoupper(mb_substr($user->display_name, 0, 1) . mb_substr((string) (preg_split('/\s+/u', $user->display_name)[1] ?? ''), 0, 1));
 $menu = [
     'overview' => ['Αρχική', App::url(), '<path d="M4 11l8-7 8 7v9h-5.5v-6h-5v6H4z"/>'],
-    'calendar' => ['Πρόγραμμα', App::url(['v' => 'calendar']), '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4M8.5 15l2.3 2.2L15.5 13"/>'],
+    'calendar' => ['Ημερολόγιο', App::url(['v' => 'calendar']), '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4M8.5 15l2.3 2.2L15.5 13"/>'],
     'clients' => ['Πελάτες', App::url(['v' => 'clients']), '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.4-3.7 3-5.5 6.5-5.5s6.1 1.8 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.9c2 .7 3.2 2.4 3.5 5.1"/>'],
     'renewals' => ['Υπηρεσίες', App::url(['v' => 'renewals']), '<path d="M20 11a8 8 0 0 0-14.5-4M4 4v4h4M4 13a8 8 0 0 0 14.5 4M20 20v-4h-4"/>'],
     'offers' => ['Έγγραφα', App::url(['v' => 'offers']), '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h4"/>'],
@@ -28,6 +29,7 @@ try{var n=sessionStorage.getItem('woNext');if(n){sessionStorage.removeItem('woNe
 window.WO=<?php echo wp_json_encode(['url' => App::url(), 'token' => Auth::csrf(), 'currency' => Offer::currency()] + Desk::client_data(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE); ?>;</script>
 <script src="<?php echo esc_url(App::asset('app.js')); ?>" defer></script>
 <script src="<?php echo esc_url(App::asset('desk.js')); ?>" defer></script>
+<script src="<?php echo esc_url(App::asset('alerts.js')); ?>" defer></script>
 </head><body>
 <div class="wo-top"><button type="button" class="wo-burger" id="wo-menu" aria-label="Μενού" aria-controls="wo-side" aria-expanded="false"><span></span><span></span><span></span></button><span class="wo-side-brand"><?php echo $brand; ?></span></div>
 <div class="wo-shade" id="wo-shade"></div>
@@ -36,7 +38,7 @@ window.WO=<?php echo wp_json_encode(['url' => App::url(), 'token' => Auth::csrf(
  <div class="wo-side-head"><span class="wo-side-brand"><?php echo $brand; ?></span>
  <button type="button" class="wo-burger" id="wo-burger" title="Σύμπτυξη ή ανάπτυξη μενού" aria-label="Μενού με ονόματα" aria-controls="wo-side"><span></span><span></span><span></span></button></div>
  <div class="wo-side-tools"><button type="button" id="wo-new" title="Νέο…" aria-label="Δημιουργία νέου"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button type="button" id="wo-find" title="Αναζήτηση (Ctrl+K)" aria-label="Αναζήτηση"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button></div>
- <nav><?php foreach ($menu as $k => [$label, $href, $icon]): ?><a href="<?php echo esc_url($href); ?>" title="<?php echo esc_attr($label); ?>"<?php echo $nav === $k ? ' class="is-active" aria-current="page"' : ''; echo $k === (App::can_configure() ? 'settings' : 'help') ? ' data-sep' : ''; ?>><svg viewBox="0 0 24 24"><?php echo $icon; ?></svg><span><?php echo esc_html($label); ?></span></a><?php endforeach; ?></nav>
+ <nav><?php foreach ($menu as $k => [$label, $href, $icon]): ?><a href="<?php echo esc_url($href); ?>" title="<?php echo esc_attr($label); ?>"<?php echo $nav === $k ? ' class="is-active" aria-current="page"' : ''; echo $k === (App::can_configure() ? 'settings' : 'help') ? ' data-sep' : ''; ?>><svg viewBox="0 0 24 24"><?php echo $icon; ?></svg><span><?php echo esc_html($label); ?></span><?php if ($k === 'calendar' && $due + $late): ?><b class="wo-badge<?php echo $late ? '' : ' is-calm'; ?>" title="Οι ανοιχτές εργασίες μου: <?php echo $due . ' σήμερα' . ($late ? ', ' . $late . ' από προηγούμενες ημέρες' : ''); ?>"><?php echo $due + $late; ?></b><?php endif; ?></a><?php endforeach; ?></nav>
  <div class="wo-side-user"><div class="wo-user"><span class="wo-avatar"><?php echo esc_html($initials); ?></span><span class="wo-user-text"><strong><?php echo esc_html($user->display_name); ?></strong><small><?php echo esc_html($user->user_email); ?></small></span></div>
  <form method="post" action="<?php echo esc_url(App::url(['a' => 'logout'])); ?>"><input type="hidden" name="token" value="<?php echo esc_attr(Auth::csrf()); ?>"><button title="Αποσύνδεση" ><svg viewBox="0 0 24 24"><path d="M9 20H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4M16 16l4-4-4-4M20 12H9"/></svg><span>Αποσύνδεση</span></button></form></div>
 </aside>

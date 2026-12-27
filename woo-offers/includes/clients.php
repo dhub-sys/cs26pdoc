@@ -59,10 +59,19 @@ final class Clients
         if (self::docs($id, 1) || Services::query(['client' => $id]) || $wpdb->get_var($wpdb->prepare('SELECT id FROM ' . Install::tasks() . ' WHERE client_id=%d LIMIT 1', $id)) || $wpdb->get_var($wpdb->prepare('SELECT id FROM ' . Install::renewals() . ' WHERE client_id=%d LIMIT 1', $id))) {
             throw new \RuntimeException('Ο πελάτης έχει έγγραφα, υπηρεσίες ή εργασίες. Αντί για διαγραφή, κάντε τον ανενεργό.');
         }
+        $wpdb->update(Install::notes(), ['client_id' => 0], ['client_id' => $id]);
         $wpdb->delete(Install::clients(), ['id' => $id]);
     }
 
     /** The customer with these details: same VAT number, else same name. A new one is added when there is none. */
+    /** The customer that a form names: the one that was picked, or else found or created by its name. */
+    public static function named(array $in): int
+    {
+        $c = self::find(absint($in['client_id'] ?? 0));
+        $name = Plans::text($in['client'] ?? '');
+        return $name === '' ? 0 : ($c && $c['name'] === $name ? $c['id'] : self::match(['name' => $name]));
+    }
+
     public static function match(array $c): int
     {
         global $wpdb;
@@ -190,11 +199,11 @@ final class Clients
         foreach ($wpdb->get_results($wpdb->prepare('SELECT s.id, s.name, s.label, s.client_id, c.name client FROM ' . Install::services() . ' s JOIN ' . Install::clients() . ' c ON c.id=s.client_id WHERE s.name LIKE %s OR s.label LIKE %s ORDER BY s.expiry_date LIMIT 5', $like, $like), ARRAY_A) as $r) {
             $out[] = ['g' => 'Υπηρεσίες', 't' => $r['label'] !== '' ? $r['name'] . ' · ' . $r['label'] : $r['name'], 'h' => $r['client'], 'u' => App::url(['v' => 'client', 'id' => $r['client_id']])];
         }
-        foreach ($wpdb->get_results($wpdb->prepare('SELECT id, title, day FROM ' . Install::tasks() . " WHERE title LIKE %s AND status IN ('todo','doing','waiting') ORDER BY day IS NULL, day LIMIT 5", $like), ARRAY_A) as $r) {
-            $out[] = ['g' => 'Εργασίες', 't' => $r['title'], 'h' => Offer::dmy((string) $r['day']), 'u' => App::url(['v' => 'tasks', 'task' => $r['id']])];
+        foreach ($wpdb->get_results($wpdb->prepare('SELECT id, title, day FROM ' . Install::tasks() . " WHERE title LIKE %s AND status IN " . Tasks::OPEN . ' ORDER BY day IS NULL, day LIMIT 5', $like), ARRAY_A) as $r) {
+            $out[] = ['g' => 'Εργασίες', 't' => $r['title'], 'h' => Offer::dmy((string) $r['day']), 'u' => Tasks::url((int) $r['id'])];
         }
-        foreach (Notes::search($like) as $r) {
-            $out[] = ['g' => 'Σημειώσεις', 't' => mb_strimwidth(strtok($r['body'], "\n"), 0, 70, '…'), 'h' => Offer::dmy($r['day']), 'u' => App::url(['v' => 'calendar', 'd' => $r['day'], 'p' => 'notes'])];
+        foreach (Notes::search($q, 5) as $r) {
+            $out[] = ['g' => 'Σημειώσεις', 't' => mb_strimwidth(Notes::title($r), 0, 70, '…'), 'h' => Offer::dmy($r['day']), 'u' => Notes::url($r)];
         }
         foreach (self::DOCS as $kind => [$label, $date]) {
             foreach ($wpdb->get_results($wpdb->prepare('SELECT id, number, customer, title FROM ' . self::table($kind) . " WHERE number LIKE %s OR customer LIKE %s OR title LIKE %s ORDER BY $date DESC, id DESC LIMIT 4", $like, $like, $like), ARRAY_A) as $r) {

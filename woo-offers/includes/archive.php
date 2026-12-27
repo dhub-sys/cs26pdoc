@@ -9,6 +9,13 @@ final class Archive
     const SHOW = ['' => 'Όλα', 'open' => 'Εκκρεμή', 'waiting' => 'Σε αναμονή', 'done' => 'Ολοκληρωμένα', 'cancelled' => 'Ακυρωμένα'];
     const PER_PAGE = 50;
 
+    /** Every word of a search, ready for LIKE: all of them must be found, in any order. */
+    public static function words(string $q): array
+    {
+        global $wpdb;
+        return array_map(static fn($w) => '%' . $wpdb->esc_like($w) . '%', array_slice(preg_split('/\s+/u', trim($q), -1, PREG_SPLIT_NO_EMPTY) ?: [], 0, 6));
+    }
+
     public static function title(string $body): string { return mb_strimwidth(explode("\n", trim($body))[0], 0, 160, '…'); }
 
     /** Written answers per item. $of: task_id or note_id. */
@@ -32,19 +39,19 @@ final class Archive
             // Oldest first, so that of a repetition the next one stays.
             foreach (Tasks::condense(array_reverse(Tasks::query(['log' => 1, 'limit' => 5000] + array_diff_key($f, ['status' => 1])))) as $t) {
                 $all[] = ['type' => 'task', 'id' => $t['id'], 'at' => substr((string) $t['done_at'], 0, 10) ?: ($t['day'] ?: ($t['due'] ?: substr($t['created_at'], 0, 10))), 'time' => $t['done_at'] ? '' : $t['time'], 'title' => $t['title'], 'text' => $t['description'], 'status' => $t['status'], 'cost' => $t['cost'], 'users' => $t['users'], 'late' => $t['late'],
-                    'info' => [Tasks::KINDS[$t['kind']], $t['client'], $t['doc_label'], $t['location'], $t['spent'] ? Packages::hm($t['spent']) . ' ώρες' : '']];
+                    'info' => [Tasks::KINDS[$t['kind']], $t['client'], $t['doc_label'], $t['location'], $t['spent'] ? Packages::hm($t['spent']) . ' ώρες' : ''], 'kind' => $t['kind']];
             }
         }
-        // Notes have neither a customer nor an assignment.
-        if (in_array($f['kind'], ['', 'note'], true) && empty($f['client']) && ($f['who'] ?? '') !== 'none') {
+        // A note always has its writer, so none is without an operator.
+        if (in_array($f['kind'], ['', 'note'], true) && ($f['who'] ?? '') !== 'none') {
             foreach (Notes::log($f + ['limit' => 5000]) as $n) {
-                $all[] = ['type' => 'note', 'id' => (int) $n['id'], 'at' => $n['at'], 'time' => '', 'title' => self::title($n['body']), 'text' => trim(explode("\n", $n['body'], 2)[1] ?? ''), 'status' => $n['status'], 'cost' => $n['cost'] === null ? null : (float) $n['cost'], 'users' => [(int) $n['user_id']], 'late' => false,
-                    'info' => ['Σημείωση ' . Offer::dmy($n['day'])], 'url' => App::url(['v' => 'calendar', 'd' => $n['day'], 'p' => 'notes'])];
+                $all[] = ['type' => 'note', 'id' => (int) $n['id'], 'at' => $n['at'], 'time' => '', 'title' => $n['title'] !== '' ? $n['title'] : self::title($n['body']), 'text' => $n['title'] !== '' ? $n['body'] : trim(explode("\n", $n['body'], 2)[1] ?? ''), 'status' => $n['status'], 'cost' => $n['cost'] === null ? null : (float) $n['cost'], 'users' => array_unique(array_filter([(int) $n['assignee_id'], (int) $n['user_id']])), 'late' => false,
+                    'info' => [Notes::KINDS[$n['kind']] . ' ' . Offer::dmy($n['day']), $n['client'], $n['contact_name'], $n['phone']], 'url' => Notes::url($n)];
             }
         }
         usort($all, static fn($a, $b) => [$b['at'], $b['time'], $b['id']] <=> [$a['at'], $a['time'], $a['id']]);
         $counts = array_fill_keys(array_keys(self::SHOW), 0);
-        $in = static fn(array $x, string $s): bool => $s === '' || $x['status'] === $s || ($s === 'open' && Tasks::is_open($x)) || ($s === 'closed' && !Tasks::is_open($x));
+        $in = static fn(array $x, string $s): bool => $s === '' || $x['status'] === $s || ($s === 'cancelled' && $x['status'] === 'noshow') || ($s === 'waiting' && $x['status'] === 'postponed') || ($s === 'open' && Tasks::is_open($x)) || ($s === 'closed' && !Tasks::is_open($x));
         foreach ($all as $x) {
             foreach ($counts as $s => $n) {
                 $counts[$s] += (int) $in($x, (string) $s);

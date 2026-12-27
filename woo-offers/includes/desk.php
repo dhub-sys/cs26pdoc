@@ -30,7 +30,7 @@ final class Desk
     /** What every page of the app needs to know: operators, lists of the task window, the signed-in person. */
     public static function client_data(): array
     {
-        return ['me' => get_current_user_id(), 'team' => array_values(array_map(static fn($u) => array_diff_key($u, ['email' => 1]), Team::all())), 'statuses' => Tasks::STATUSES, 'today' => wp_date('Y-m-d')];
+        return ['me' => get_current_user_id(), 'team' => array_values(array_map(static fn($u) => array_diff_key($u, ['email' => 1]), Team::all())), 'states' => Tasks::CHOICE + ['all' => Tasks::STATUSES], 'mails' => (bool) Settings::get('task_mail'), 'today' => wp_date('Y-m-d')];
     }
 
     public static function post(string $action, array $in): void
@@ -73,12 +73,12 @@ final class Desk
             case 'service_remind':
                 Services::remind(self::together($in), Mailer::addresses($in['to'] ?? ''), Plans::text($in['subject'] ?? '') ?: 'Ανανέωση υπηρεσιών', Plans::long($in['body'] ?? ''));
                 break;
-            case 'tasks_range':
-                self::range($in);
+            case 'alerts':
+                App::json(['now' => time(), 'items' => Tasks::alerts()]);
             case 'note_save':
                 App::json(['ok' => true, 'id' => Notes::save($in)]);
             case 'note_get':
-                App::json(['note' => Notes::get($id)]);
+                App::json(['note' => array_intersect_key($n = Notes::find($id), ['id' => 1, 'status' => 1, 'cost' => 1, 'answers' => 1]) + ['name' => Notes::title($n)]]);
             case 'note_answer':
                 Notes::answer($in);
                 App::json(['ok' => true, 'said' => 'Αποθηκεύτηκε.']);
@@ -94,7 +94,11 @@ final class Desk
                 Tasks::delete($id, ($in['scope'] ?? '') === 'next');
                 break;
             case 'task_status':
-                Tasks::status($id, (string) (is_string($in['status'] ?? null) ? $in['status'] : ''));
+                if (($in['status'] ?? '') === 'postponed') {
+                    Tasks::postpone($id, Packages::date($in['day'] ?? ''), is_string($in['time'] ?? null) ? $in['time'] : '', Plans::long($in['note'] ?? ''));
+                } else {
+                    Tasks::status($id, is_string($in['status'] ?? null) ? $in['status'] : '');
+                }
                 break;
             case 'task_move':
                 Tasks::move($id, (string) (is_string($in['day'] ?? null) ? $in['day'] : ''), (string) (is_string($in['time'] ?? null) ? $in['time'] : ''));
@@ -103,7 +107,10 @@ final class Desk
                 App::json(['ok' => true, 'said' => Tasks::finish($in)]);
             case 'task_comment':
                 Tasks::comment($in);
-                App::json(['history' => Tasks::history($id)]);
+                break;
+            case 'comment_delete':
+                Tasks::uncomment($id);
+                break;
             default:
                 return;
         }
@@ -118,23 +125,6 @@ final class Desk
             throw new \RuntimeException('Διάλεξε υπηρεσίες του ίδιου πελάτη.');
         }
         return $list;
-    }
-
-    private static function range(array $in): void
-    {
-        $from = Packages::date($in['from'] ?? '');
-        $to = Packages::date($in['to'] ?? '');
-        if ($from === '' || $to === '' || strtotime($to) - strtotime($from) > 100 * DAY_IN_SECONDS) {
-            throw new \RuntimeException('Μη έγκυρο διάστημα.');
-        }
-        $who = $in['who'] ?? '';
-        $keep = array_flip(['id', 'kind', 'title', 'client', 'status', 'priority', 'place', 'location', 'day', 'time', 'minutes', 'due', 'series', 'users', 'late']);
-        $tasks = array_values(array_filter(Tasks::query(['from' => $from, 'to' => $to, 'who' => $who === 'none' ? 'none' : absint($who)]), static fn($t) => $t['status'] !== 'cancelled'));
-        // The page of today also lists what was left behind.
-        $late = empty($in['late']) ? [] : array_values(array_filter(Tasks::query(['open' => 1, 'from' => '1970-01-01', 'to' => Services::plus(-1), 'who' => $who === 'none' ? 'none' : absint($who)]), static fn($t) => $t['late']));
-        $short = static fn(array $list): array => array_map(static fn($t) => array_intersect_key($t, $keep), $list);
-        App::json(['tasks' => $short($tasks), 'late' => $short($late), 'notes' => Notes::between($from, $to),
-            'expiries' => empty($in['expiries']) ? [] : array_map(static fn($s) => ['day' => $s['expiry_date'], 'title' => Services::title($s), 'client' => $s['client'], 'url' => App::url(['v' => 'client', 'id' => $s['client_id']])], Services::query(['status' => 'active', 'from' => $from, 'to' => $to]))]);
     }
 
     /** Data of a page; null when the view is not one of these. $go leaves for another page. */
@@ -166,8 +156,11 @@ final class Desk
             case 'catalog':
                 return ['catalog' => Services::catalog()];
             case 'calendar':
-                return [];
+                return Planner::page($param);
             case 'tasks':
+                if ($id = absint($param('task'))) {
+                    $go(['v' => 'calendar', 'item' => $id]); // Links in older messages.
+                }
                 $f = ['who' => $param('who') ?: 'all', 'kind' => $param('kind'), 'q' => $param('q'), 'show' => ['done' => 'log', 'log' => 'log', 'board' => 'board'][$param('show')] ?? 'open'];
                 $q = ['who' => $f['who'] === 'me' ? get_current_user_id() : ($f['who'] === 'none' ? 'none' : absint($f['who'])), 'kind' => isset(Tasks::KINDS[$f['kind']]) ? $f['kind'] : '', 'q' => $f['q']];
                 if ($f['show'] === 'log') {
