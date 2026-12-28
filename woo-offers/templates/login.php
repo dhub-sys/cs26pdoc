@@ -1,7 +1,7 @@
 <?php
 defined('ABSPATH') || exit;
 use WooOffers\{App, Auth, Settings};
-$title = 'Σύνδεση – Προσφορές';
+$title = 'Σύνδεση – Co.In';
 $logo = Settings::logo_url('logo');
 $ready = Auth::configured();
 require __DIR__ . '/_head.php';
@@ -21,5 +21,5 @@ require __DIR__ . '/_head.php';
 </form>
 <div class="wo-auth-foot">Μετά τον κωδικό πρόσβασης θα σταλεί 6ψήφιος κωδικός στο email του λογαριασμού.</div>
 </section></main>
-<script>try{if(/[?&]v=/.test(location.search))sessionStorage.setItem('woNext',location.search)}catch(e){}</script>
+<script<?php echo \WooOffers\App::nonce(); ?>>try{if(/[?&]v=/.test(location.search))sessionStorage.setItem('woNext',location.search)}catch(e){}</script>
 </body></html>

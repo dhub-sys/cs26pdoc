@@ -29,11 +29,14 @@
     if (!form) headers['Content-Type'] = 'application/json';
     return fetch(link('a=' + action), { method: 'POST', credentials: 'same-origin', headers: headers, body: form ? body : JSON.stringify(body || {}) }).then(function (r) {
       if (raw && r.ok) return r.blob();
-      return r.json().catch(function () { throw new Error('Ο διακομιστής δεν απάντησε σωστά. Δοκιμάστε ξανά.'); }).then(function (d) { if (!r.ok) throw new Error(d.error || 'Σφάλμα.'); return d; });
+      return r.json().catch(function () { throw new Error('Ο διακομιστής δεν απάντησε σωστά. Δοκιμάστε ξανά.'); }).then(function (d) { if (!r.ok) { var x = new Error(d.error || 'Σφάλμα.'); x.confirm = d.confirm; throw x; } return d; });
     });
   }
   var fail = function (e) { toast(e.message === 'Failed to fetch' ? 'Δεν υπάρχει σύνδεση με τον διακομιστή.' : e.message, true); };
   function busy(btn, promise) { if (btn) btn.disabled = true; return promise.finally(function () { if (btn) btn.disabled = false; }); }
+
+  // Filters of lists apply at once.
+  document.addEventListener('change', function (e) { if (e.target.matches('[data-auto]')) e.target.form.submit(); });
 
   // Unsaved changes
   var dirty = false;
@@ -224,7 +227,7 @@
         f.elements.to.value = v.customer.email; f.elements.subject.value = fillIn(O.mail.subject); f.elements.body.value = fillIn(O.mail.body); d.showModal();
       },
       duplicate: function (b) { if (dirty) return toast('Αποθηκεύστε πρώτα τις αλλαγές.', true); busy(b, api('duplicate', { id: O.id })).then(function (r) { location.href = r.url; }).catch(fail); },
-      delete: function (b) { if (confirm('Να διαγραφεί οριστικά η προσφορά;')) busy(b, api('delete', { id: O.id })).then(function (r) { clean(); location.href = r.url; }).catch(fail); }
+      delete: function (b) { if (confirm('Να διαγραφεί η προσφορά; Μένει 90 ημέρες στον κάδο.')) busy(b, api('delete', { id: O.id })).then(function (r) { clean(); location.href = r.url; }).catch(fail); }
     };
     document.addEventListener('click', function (e) { var b = e.target.closest('[data-act]'); if (b) act[b.dataset.act](b); });
     $('#wo-mail form').addEventListener('submit', function (e) {
@@ -242,7 +245,7 @@
     planForm.elements.mode.addEventListener('change', show); show();
     planForm.addEventListener('submit', function (e) { e.preventDefault(); var d = collect(planForm); d.id = +planForm.dataset.id; busy(e.submitter, api('plan_save', d)).then(function (r) { clean(); location.href = r.url; }).catch(fail); });
     var del = $('#wo-plan-delete');
-    if (del) del.addEventListener('click', function () { if (confirm('Να διαγραφεί οριστικά το πλάνο;')) busy(del, api('plan_delete', { id: +planForm.dataset.id })).then(function (r) { clean(); location.href = r.url; }).catch(fail); });
+    if (del) del.addEventListener('click', function () { if (confirm('Να διαγραφεί το πλάνο; Μένει 90 ημέρες στον κάδο.')) busy(del, api('plan_delete', { id: +planForm.dataset.id })).then(function (r) { clean(); location.href = r.url; }).catch(fail); });
   })();
   if (packForm) (function () {
     var P = WO.pack, T = P.terms, entryBox = $('#wo-entry'), entry = entryBox && $('form', entryBox);
@@ -285,7 +288,7 @@
       remove: function (b) { if (confirm('Να διαγραφεί η εργασία;')) busy(b, api('entry_delete', { package: P.id, id: JSON.parse(b.closest('tr').dataset.entry).id })).then(refresh).catch(fail); },
       pdf: function () { if (dirty) return toast('Αποθηκεύστε πρώτα τις αλλαγές.', true); location.href = link('a=package_pdf&dl=1&id=' + P.id); },
       mail: function () { if (dirty) return toast('Αποθηκεύστε πρώτα τις αλλαγές.', true); var d = $('#wo-mail'), f = $('form', d).elements; f.to.value = P.mail.to; f.subject.value = P.mail.subject; f.body.value = P.mail.body; d.showModal(); },
-      delete: function (b) { if (confirm('Να διαγραφεί οριστικά το πακέτο με όλες τις εργασίες του;')) busy(b, api('package_delete', { id: P.id })).then(function (r) { clean(); location.href = r.url; }).catch(fail); }
+      delete: function (b) { if (confirm('Να διαγραφεί το πακέτο με όλες τις εργασίες του; Μένει 90 ημέρες στον κάδο.')) busy(b, api('package_delete', { id: P.id })).then(function (r) { clean(); location.href = r.url; }).catch(fail); }
     };
     document.addEventListener('click', function (e) { var b = e.target.closest('[data-pack]'); if (b) act[b.dataset.pack](b); });
     $('#wo-mail form').addEventListener('submit', function (e) { e.preventDefault(); var f = e.target.elements; busy(e.submitter, api('package_send', { id: P.id, to: f.to.value, subject: f.subject.value, body: f.body.value })).then(function () { $('#wo-mail').close(); toast('Η αναφορά στάλθηκε.'); }).catch(fail); });
@@ -330,7 +333,7 @@
       add: function () { $('input', add({})).focus(); touch(); },
       pdf: function () { if (dirty) return toast('Αποθηκεύστε πρώτα τις αλλαγές.', true); if (!E.items.length) return toast('Προσθέστε πρώτα τις εργασίες με τον χρόνο ή την τιμή τους.', true); location.href = link('a=estimate_pdf&dl=1&id=' + E.id); },
       mail: function () { if (dirty) return toast('Αποθηκεύστε πρώτα τις αλλαγές.', true); if (!E.items.length) return toast('Προσθέστε πρώτα τις εργασίες με τον χρόνο ή την τιμή τους.', true); var d = $('#wo-mail'), f = $('form', d).elements; f.to.value = E.mail.to; f.subject.value = E.mail.subject; f.body.value = E.mail.body; d.showModal(); },
-      delete: function (b) { if (confirm('Να διαγραφεί οριστικά το αίτημα;')) busy(b, api('estimate_delete', { id: E.id })).then(function (r) { clean(); location.href = r.url; }).catch(fail); }
+      delete: function (b) { if (confirm('Να διαγραφεί το αίτημα; Μένει 90 ημέρες στον κάδο.')) busy(b, api('estimate_delete', { id: E.id })).then(function (r) { clean(); location.href = r.url; }).catch(fail); }
     };
     document.addEventListener('click', function (e) { var b = e.target.closest('[data-est]'); if (b) act[b.dataset.est](b); });
     if (E.id) $('#wo-mail form').addEventListener('submit', function (e) { e.preventDefault(); var f = e.target.elements; busy(e.submitter, api('estimate_send', { id: E.id, to: f.to.value, subject: f.subject.value, body: f.body.value })).then(function () { $('#wo-mail').close(); toast('Η εκτίμηση στάλθηκε.'); if (estForm.elements.status.value === 'draft') estForm.elements.status.value = 'sent'; }).catch(fail); });
@@ -394,7 +397,7 @@
         note.hidden = !+k.planned; note.textContent = +k.planned === 1 ? 'Μία εργασία εκκρεμεί και δεν θα εμφανιστεί στην αναφορά.' : k.planned + ' εργασίες εκκρεμούν και δεν θα εμφανιστούν στην αναφορά.';
         f.to.value = C.mail.to; f.subject.value = C.mail.subject; f.body.value = C.mail.body; d.showModal();
       },
-      delete: function (b) { if (confirm('Να διαγραφεί οριστικά το συμβόλαιο με όλες τις εργασίες του;')) busy(b, api('contract_delete', { id: C.id })).then(function (r) { clean(); typed = false; location.href = r.url; }).catch(fail); }
+      delete: function (b) { if (confirm('Να διαγραφεί το συμβόλαιο με όλες τις εργασίες του; Μένει 90 ημέρες στον κάδο.')) busy(b, api('contract_delete', { id: C.id })).then(function (r) { clean(); typed = false; location.href = r.url; }).catch(fail); }
     };
     document.addEventListener('click', function (e) { var b = e.target.closest('[data-con]'); if (b) act[b.dataset.con](b); });
     if (C.id) $('#wo-mail form').addEventListener('submit', function (e) {
@@ -429,7 +432,7 @@
     });
     setForm.addEventListener('input', touch); setForm.addEventListener('change', touch);
     var values = function () { var d = collect(setForm); d.banks = $$('.wo-bank', banks).map(function (b) { var o = {}; $$('[data-b]', b).forEach(function (i) { o[i.dataset.b] = i.value; }); return o; }); return d; };
-    $('#wo-ip-add').addEventListener('click', function (e) {
+    if ($('#wo-ip-add')) $('#wo-ip-add').addEventListener('click', function (e) {
       var f = setForm.elements.ip_list, ip = e.target.dataset.ip;
       if (f.value.split('\n').some(function (l) { return l.replace(/#.*/, '').trim() === ip; })) { toast('Υπάρχει ήδη στη λίστα.'); return; }
       f.value = (f.value.trim() ? f.value.trim() + '\n' : '') + ip; touch();
@@ -442,11 +445,23 @@
       var d = $('#wo-preview'), f = $('iframe', d); f.hidden = true; d.showModal();
       busy(e.target, api('cover', values(), true)).then(function (blob) { if (f._url) URL.revokeObjectURL(f._url); f._url = URL.createObjectURL(blob); f.src = f._url; f.hidden = false; }).catch(function (x) { d.close(); fail(x); });
     });
+    // Sensitive changes are saved after the password is typed once more.
+    var box = $('#wo-confirm'), pass = $('input', box), pending = null;
+    var ask = function (what, d, done) { pending = [d, done]; $('[data-what]', box).textContent = what.join(', '); pass.value = ''; $('[data-bad]', box).hidden = true; box.showModal(); pass.focus(); };
+    $('form', box).addEventListener('submit', function (e) {
+      e.preventDefault(); if (!pending) return;
+      busy($('[type=submit]', box), api('settings', Object.assign({}, pending[0], { password: pass.value }))).then(function () { var done = pending[1]; pending = null; pass.value = ''; box.close(); done(); }).catch(function (x) { var bad = $('[data-bad]', box); bad.textContent = x.message; bad.hidden = false; pass.select(); });
+    });
     setForm.addEventListener('submit', function (e) {
-      e.preventDefault(); var d = values();
-      busy(e.submitter, api('settings', d)).then(function () { clean(); toast('Οι ρυθμίσεις αποθηκεύτηκαν.'); }).catch(fail);
+      e.preventDefault(); var btn = e.submitter, d = values(), done = function () { clean(); toast('Οι ρυθμίσεις αποθηκεύτηκαν.'); };
+      busy(btn, api('settings', d)).then(done).catch(function (x) { if (x.confirm) ask(x.confirm, d, done); else fail(x); });
     });
   })();
+  if ($('#wo-trash')) $('#wo-trash').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-trash]'), k = b && b.dataset.trash;
+    if (!b || (k === 'purge' && !confirm('Να διαγραφεί οριστικά; Δεν επανέρχεται.'))) return;
+    busy(b, api('trash_' + k, { id: +b.dataset.id })).then(function () { b.closest('tr').remove(); toast(k === 'restore' ? 'Επανήλθε στη θέση του.' : 'Διαγράφηκε οριστικά.'); }).catch(fail);
+  });
   // For desk.js, which loads after this file.
   WO.h = { $: $, $$: $$, esc: esc, num: num, round: round, money: money, api: api, busy: busy, toast: toast, fail: fail, link: link, touch: touch, clean: clean, collect: collect };
 })();

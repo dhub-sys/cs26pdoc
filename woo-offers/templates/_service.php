@@ -3,7 +3,7 @@ defined('ABSPATH') || exit;
 use WooOffers\{Services, Settings};
 // Windows of a customer's service: details, payment, reminder.
 ?>
-<script>window.WO.svc=<?php echo wp_json_encode(['catalog' => array_values(array_filter($catalog, static fn($k) => $k['active'])), 'vat' => (float) Settings::get('vat_rate'), 'client' => $client ?? null], JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE); ?>;</script>
+<script<?php echo \WooOffers\App::nonce(); ?>>window.WO.svc=<?php echo wp_json_encode(['catalog' => array_values(array_filter($catalog, static fn($k) => $k['active'])), 'vat' => (float) Settings::get('vat_rate'), 'client' => $client ?? null], JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE); ?>;</script>
 <dialog id="wo-service" class="wo-dialog is-narrow"><form method="dialog" autocomplete="off"><div class="wo-dialog-bar"><strong>Υπηρεσία πελάτη</strong><button type="button" class="wo-close" data-close aria-label="Κλείσιμο">×</button></div><div class="wo-dialog-body">
 <input type="hidden" name="id"><input type="hidden" name="client_id">
 <label class="wo-field"><span>Πελάτης</span><input name="client" data-client required maxlength="191" placeholder="Αναζήτηση ή νέο όνομα"></label>

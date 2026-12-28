@@ -60,7 +60,7 @@ final class Clients
             throw new \RuntimeException('Ο πελάτης έχει έγγραφα, υπηρεσίες ή εργασίες. Αντί για διαγραφή, κάντε τον ανενεργό.');
         }
         $wpdb->update(Install::notes(), ['client_id' => 0], ['client_id' => $id]);
-        $wpdb->delete(Install::clients(), ['id' => $id]);
+        Trash::move('client', self::find($id)['name'] ?? '', ['clients' => ['id', [$id]]]);
     }
 
     /** The customer with these details: same VAT number, else same name. A new one is added when there is none. */

@@ -157,8 +157,8 @@ final class Estimates
 
     public static function delete(int $id): void
     {
-        global $wpdb;
-        $wpdb->delete(Install::estimates(), ['id' => $id]);
+        $e = self::find($id);
+        Trash::move('estimate', $e ? $e['number'] . ' · ' . $e['customer']['name'] : '', ['estimates' => ['id', [$id]]]);
     }
 
     public static function mark_sent(int $id): void

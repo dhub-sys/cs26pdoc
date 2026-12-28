@@ -2,7 +2,7 @@
 defined('ABSPATH') || exit;
 use WooOffers\{App, Auth, Desk, Estimates, Offer, Settings, Tasks};
 [$due, $late] = Tasks::waiting_for_me();
-$title = (['overview' => 'Αρχική', 'calendar' => 'Ημερολόγιο', 'tasks' => 'Εργασίες', 'clients' => 'Πελάτες', 'client' => ($client['name'] ?? '') ?: 'Νέος πελάτης', 'renewals' => 'Ανανεώσεις', 'catalog' => 'Κατάλογος υπηρεσιών', 'stats' => 'Στατιστικά', 'help' => 'Documentation', 'changelog' => 'Changelog', 'offers' => 'Προσφορές', 'offer' => 'Προσφορά ' . ($offer['number'] ?? ''), 'settings' => 'Ρυθμίσεις', 'packages' => 'Πακέτα', 'package' => 'Πακέτο ' . ($package['number'] ?? ''), 'estimates' => 'Αιτήματα', 'estimate' => 'Αίτημα ' . ($estimate['number'] ?? ''), 'contracts' => 'Συντήρηση', 'contract' => 'Συμβόλαιο ' . ($contract['number'] ?? ''), 'plans' => 'Πλάνα', 'plan' => 'Πλάνο'][$view]) . ' – ' . Settings::get('company');
+$title = (['overview' => 'Αρχική', 'calendar' => 'Ημερολόγιο', 'tasks' => 'Εργασίες', 'clients' => 'Πελάτες', 'client' => ($client['name'] ?? '') ?: 'Νέος πελάτης', 'renewals' => 'Ανανεώσεις', 'catalog' => 'Κατάλογος υπηρεσιών', 'stats' => 'Στατιστικά', 'help' => 'Documentation', 'changelog' => 'Changelog', 'offers' => 'Προσφορές', 'offer' => 'Προσφορά ' . ($offer['number'] ?? ''), 'settings' => 'Ρυθμίσεις', 'log' => 'Ιστορικό', 'trash' => 'Κάδος', 'packages' => 'Πακέτα', 'package' => 'Πακέτο ' . ($package['number'] ?? ''), 'estimates' => 'Αιτήματα', 'estimate' => 'Αίτημα ' . ($estimate['number'] ?? ''), 'contracts' => 'Συντήρηση', 'contract' => 'Συμβόλαιο ' . ($contract['number'] ?? ''), 'plans' => 'Πλάνα', 'plan' => 'Πλάνο'][$view]) . ' – Co.In';
 [$nav, $tab] = Desk::place($view);
 $logo = Settings::logo_url('sidebar_logo');
 $white = (bool) Settings::get('sidebar_white');
@@ -24,7 +24,7 @@ $tabs = isset(Desk::TABS[$nav][$view]) ? Desk::TABS[$nav] : [];
 $brand = $logo ? '<img src="' . esc_url($logo) . '" alt="' . esc_attr(Settings::get('company')) . '"' . ($white ? ' class="is-white"' : '') . '>' : '<strong>' . esc_html(Settings::get('company')) . '</strong>';
 require __DIR__ . '/_head.php';
 ?>
-<script>try{if(localStorage.getItem('woSidebar')==='1')document.documentElement.classList.add('is-slim')}catch(e){}
+<script<?php echo \WooOffers\App::nonce(); ?>>try{if(localStorage.getItem('woSidebar')==='1')document.documentElement.classList.add('is-slim')}catch(e){}
 try{var n=sessionStorage.getItem('woNext');if(n){sessionStorage.removeItem('woNext');if(!/[?&]v=/.test(location.search))location.replace(location.pathname+n)}}catch(e){}
 window.WO=<?php echo wp_json_encode(['url' => App::url(), 'token' => Auth::csrf(), 'currency' => Offer::currency()] + Desk::client_data(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE); ?>;</script>
 <script src="<?php echo esc_url(App::asset('app.js')); ?>" defer></script>

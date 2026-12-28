@@ -17,13 +17,27 @@ class Pdf
     /** Private working folder of mPDF (font metrics, temporary images; never finished offers). */
     private static function tmp(): string
     {
-        $dir = wp_get_upload_dir()['basedir'] . '/woo-offers-cache';
+        // Not every server reads .htaccess, so the name cannot be guessed either.
+        $dir = wp_get_upload_dir()['basedir'] . '/woo-offers-cache-' . substr(wp_hash('woo-offers-cache'), 0, 20);
         if (!is_dir($dir)) {
             wp_mkdir_p($dir);
             file_put_contents($dir . '/.htaccess', "Require all denied\n");
             file_put_contents($dir . '/index.html', '');
         }
         return $dir;
+    }
+
+    /** The folder that versions before 2.4 used. */
+    public static function forget_old_cache(): void
+    {
+        $dir = wp_get_upload_dir()['basedir'] . '/woo-offers-cache';
+        if (!is_dir($dir) || is_link($dir)) {
+            return;
+        }
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST) as $f) {
+            $f->isDir() && !$f->isLink() ? @rmdir($f->getPathname()) : @unlink($f->getPathname());
+        }
+        @rmdir($dir);
     }
 
     public static function filename(array $o): string
@@ -51,7 +65,7 @@ class Pdf
         $this->pdf->shrink_tables_to_fit = 1;
         $this->pdf->SetTitle($this->label());
         $this->pdf->SetAuthor((string) $this->s['company']);
-        $this->pdf->SetCreator('Woo Offers');
+        $this->pdf->SetCreator('Co.In');
     }
 
     /** What the running header calls the document. */
@@ -81,8 +95,12 @@ class Pdf
     /** Puts an image file into the document without exposing paths to the HTML parser. */
     private function image(string $path, string $style): string
     {
-        $data = $path !== '' ? @file_get_contents($path) : false;
-        if (!$data) {
+        return $this->picture($path !== '' ? (string) @file_get_contents($path) : '', $style);
+    }
+
+    private function picture(string $data, string $style): string
+    {
+        if ($data === '') {
             return '';
         }
         $key = 'wo' . (++$this->images);
@@ -513,7 +531,7 @@ table{border-collapse:collapse;width:100%}
         $payment = $this->rich($o['payment']);
         $html = $this->section('Εισαγωγή', $this->rich($o['intro'])) . ($first ? '<pagebreak />' : '') . $this->section('Προϊόντα και τιμές', $this->items(Offer::totals($o)))
             . ($banks !== '' && $payment === '' && $o['banks_brk'] ? '<pagebreak />' : '') . $this->section('Τρόπος πληρωμής', $payment . $banks) . $this->section('Όροι προσφοράς', $this->rich($o['terms']));
-        if ($sig = $this->image(Settings::logo_path('signature'), 'max-width:60mm;max-height:38mm')) {
+        if ($sig = $this->picture(Settings::signature(), 'max-width:60mm;max-height:38mm')) {
             $html .= '<div style="text-align:right;margin-top:8mm;page-break-inside:avoid">' . $sig . '</div>';
         }
         return $html;

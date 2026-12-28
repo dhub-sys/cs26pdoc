@@ -76,7 +76,7 @@ final class Services
         if ($wpdb->get_var($wpdb->prepare('SELECT id FROM ' . Install::services() . ' WHERE catalog_id=%d LIMIT 1', $id))) {
             throw new \RuntimeException('Η υπηρεσία χρησιμοποιείται από πελάτες. Αντί για διαγραφή, κάντε τη μη διαθέσιμη.');
         }
-        $wpdb->delete(Install::catalog(), ['id' => $id]);
+        Trash::move('item', (string) $wpdb->get_var($wpdb->prepare('SELECT name FROM ' . Install::catalog() . ' WHERE id=%d', $id)), ['catalog' => ['id', [$id]]]);
     }
 
     // ---- Services of customers ----
@@ -140,8 +140,8 @@ final class Services
         if ($wpdb->get_var($wpdb->prepare('SELECT id FROM ' . Install::renewals() . ' WHERE service_id=%d LIMIT 1', $id))) {
             throw new \RuntimeException('Η υπηρεσία έχει πληρωμές, που μετρούν στα στατιστικά. Αντί για διαγραφή, αλλάξτε την κατάσταση σε «Έληξε οριστικά».');
         }
-        $wpdb->delete(Install::reminders(), ['service_id' => $id]);
-        $wpdb->delete(Install::services(), ['id' => $id]);
+        $s = $wpdb->get_row($wpdb->prepare('SELECT s.name, c.name client FROM ' . Install::services() . ' s LEFT JOIN ' . Install::clients() . ' c ON c.id=s.client_id WHERE s.id=%d', $id), ARRAY_A);
+        Trash::move('service', $s ? $s['name'] . ' · ' . $s['client'] : '', ['services' => ['id', [$id]], 'reminders' => ['service_id', [$id]]]);
     }
 
     /** End of the next period. The day of the start date is kept, so that 31 January does not end up on the 28th for ever. */
@@ -194,6 +194,7 @@ final class Services
             throw new \RuntimeException('Η λήξη της υπηρεσίας άλλαξε μετά την πληρωμή. Διορθώστε την από την επεξεργασία της υπηρεσίας.');
         }
         $wpdb->delete(Install::renewals(), ['id' => $id]);
+        Log::add('undo', $r['name'] . ' · ' . Offer::money((float) $r['amount']) . ' της ' . Offer::dmy($r['paid_on']));
     }
 
     public static function payments(int $client, int $limit = 100): array

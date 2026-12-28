@@ -25,7 +25,7 @@ final class Scheduler
         if (!$wpdb->get_var("SELECT GET_LOCK('woo_offers_tick', 0)")) {
             return;
         }
-        foreach (['extend', 'tasks', 'digest', 'renewals'] as $job) {
+        foreach (['extend', 'tasks', 'digest', 'renewals', 'clean'] as $job) {
             try {
                 self::$job();
             } catch (\Throwable $e) {
@@ -37,6 +37,12 @@ final class Scheduler
     }
 
     private static function extend(): void { Tasks::extend_all(); }
+
+    private static function clean(): void
+    {
+        Trash::clean();
+        Log::clean();
+    }
 
     private static function tasks(): void { Tasks::remind(); }
 

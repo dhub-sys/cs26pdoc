@@ -1,7 +1,7 @@
 <?php
 defined('ABSPATH') || exit;
 use WooOffers\{App, Auth, Settings};
-$title = 'Κωδικός σύνδεσης – Προσφορές';
+$title = 'Κωδικός σύνδεσης – Co.In';
 $logo = Settings::logo_url('logo');
 $u = get_userdata((int) $pending['user_id']);
 $masked = $u ? preg_replace('/^(.).*(@.*)$/u', '$1••••$2', $u->user_email) : '';

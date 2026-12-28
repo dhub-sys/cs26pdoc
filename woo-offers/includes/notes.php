@@ -180,7 +180,12 @@ final class Notes
     public static function delete(int $id): void
     {
         global $wpdb;
-        self::need($id);
+        $n = self::need($id);
+        if (empty($n['private'])) {
+            Trash::move('note', self::title($n), ['notes' => ['id', [$id]], 'comments' => ['note_id', [$id]]]);
+            return;
+        }
+        // A private note leaves no copy that others could read.
         $wpdb->delete(Install::notes(), ['id' => $id]);
         $wpdb->delete(Install::comments(), ['note_id' => $id]);
     }

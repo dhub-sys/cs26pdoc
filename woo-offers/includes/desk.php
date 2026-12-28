@@ -11,6 +11,7 @@ final class Desk
         'calendar' => ['calendar' => 'Ημερολόγιο', 'tasks' => 'Εργασίες'],
         'renewals' => ['renewals' => 'Ανανεώσεις', 'catalog' => 'Κατάλογος υπηρεσιών'],
         'offers' => ['offers' => 'Προσφορές', 'packages' => 'Πακέτα', 'contracts' => 'Συντήρηση', 'plans' => 'Πλάνα', 'estimates' => 'Αιτήματα'],
+        'settings' => ['settings' => 'Ρυθμίσεις', 'log' => 'Ιστορικό', 'trash' => 'Κάδος'],
         'help' => ['help' => 'Documentation', 'changelog' => 'Changelog'],
     ];
     const PARENT = ['offer' => 'offers', 'package' => 'packages', 'contract' => 'contracts', 'plan' => 'plans', 'estimate' => 'estimates', 'client' => 'clients'];
@@ -49,6 +50,13 @@ final class Desk
             case 'client_delete':
                 Clients::delete($id);
                 App::json(['url' => App::url(['v' => 'clients'])]);
+            case 'trash_restore':
+            case 'trash_purge':
+                if (!App::can_configure()) {
+                    App::json(['error' => 'Τον κάδο τον διαχειρίζονται οι διαχειριστές.'], 403);
+                }
+                $action === 'trash_restore' ? Trash::restore($id) : Trash::purge($id);
+                break;
             case 'item_save':
                 Services::save_item($in);
                 break;
@@ -170,6 +178,16 @@ final class Desk
                 }
                 $q += ['open' => ['open' => 1], 'board' => ['since' => Services::plus(-14) . ' 00:00:00']][$f['show']];
                 return ['filter' => $f, 'tasks' => Tasks::condense(Tasks::query($q)), 'notes' => $f['show'] === 'open' && $q['kind'] === '' ? Archive::query(['kind' => 'note', 'status' => 'open', 'who' => $q['who'], 'q' => $q['q']]) : null];
+            case 'log':
+            case 'trash':
+                if (!App::can_configure()) {
+                    $go();
+                }
+                if ($v === 'trash') {
+                    return ['list' => Trash::query((int) $param('p'))];
+                }
+                $f = ['q' => $param('q'), 'action' => $param('action'), 'user' => absint($param('user')), 'page' => (int) $param('p')];
+                return ['filter' => $f, 'list' => Log::query($f)];
             case 'stats':
                 if (!App::can_configure()) {
                     $go();

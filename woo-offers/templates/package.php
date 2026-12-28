@@ -8,7 +8,7 @@ $mail = ['to' => $c['email'], 'subject' => 'Αναφορά πακέτου ' . $p
     'body' => 'Αγαπητέ/ή ' . $c['name'] . ",\n\nσας αποστέλλουμε συνημμένη την αναφορά του πακέτου " . $p['number'] . " με τις εργασίες έως σήμερα.\n\nΕίμαστε στη διάθεσή σας για οποιαδήποτε διευκρίνιση.\n\n" . Settings::get('company')];
 $terms = array_intersect_key($p, array_flip(Packages::TERMS)) + ['hourly' => $id ? Plans::hourly($p) : 0];
 ?>
-<script>window.WO.pack=<?php echo wp_json_encode(['id' => $id, 'terms' => $terms, 'mail' => $mail, 'today' => wp_date('Y-m-d')], JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE); ?>;</script>
+<script<?php echo \WooOffers\App::nonce(); ?>>window.WO.pack=<?php echo wp_json_encode(['id' => $id, 'terms' => $terms, 'mail' => $mail, 'today' => wp_date('Y-m-d')], JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE); ?>;</script>
 <form id="wo-package" autocomplete="off">
 <header class="wo-head is-sticky"><div><h1><?php echo $id ? 'Πακέτο ' . esc_html($p['number']) : 'Νέο πακέτο'; ?></h1><p id="wo-dirty"><?php echo $id ? esc_html($c['name'] . ' · ' . ($p['title'] ?: $p['plan_name'])) : 'Επιλέξτε πλάνο και πελάτη. Οι εργασίες προστίθενται μετά την αποθήκευση.'; ?></p></div>
 <div class="wo-actions"><?php if ($id): ?><button type="button" class="wo-btn" data-task="<?php echo esc_attr(wp_json_encode(WooOffers\Clients::task('package', $id, $p['number'], $p['title']), JSON_UNESCAPED_UNICODE)); ?>">＋ Εργασία</button><button type="button" class="wo-btn" data-pack="pdf">Λήψη PDF</button><button type="button" class="wo-btn" data-pack="mail">Αποστολή με email</button><?php endif; ?><button type="submit" class="wo-btn is-primary">Αποθήκευση</button></div></header>

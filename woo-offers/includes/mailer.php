@@ -16,12 +16,27 @@ final class Mailer
         return $to;
     }
 
+    /** Writes the message to the log first, so that messages sent at the same moment cannot pass the limit together. */
+    private static function count(array $to, string $subject): int
+    {
+        $entry = Log::add('mail', implode(', ', $to) . ' · ' . $subject, count($to));
+        $user = get_current_user_id();
+        $limit = (int) Settings::get('mail_limit');
+        if ($user && $limit && Log::mails($user) > $limit) {
+            Log::drop($entry);
+            throw new \RuntimeException('Έφτασες το όριο των ' . $limit . ' παραληπτών σε 24 ώρες. Ο διαχειριστής το αλλάζει στις Ρυθμίσεις → Email.');
+        }
+        return $entry;
+    }
+
     /** $o: files (name => content), html (after the text), staff (message to an operator). */
     public static function send(array $to, string $subject, string $text, array $o = []): void
     {
         $dir = '';
         $files = [];
         $mailer = null;
+        $entry = empty($o['staff']) ? self::count($to, $subject) : 0;
+        $ok = false;
         [$from, $name] = empty($o['staff']) ? Settings::sender() : ['', ''];
         $as_from = static fn() => $from;
         $as_name = static fn() => $name;
@@ -65,6 +80,9 @@ final class Mailer
             array_map('unlink', array_filter($files, 'is_file'));
             if ($dir !== '' && is_dir($dir)) {
                 rmdir($dir);
+            }
+            if ($entry && !$ok) {
+                Log::drop($entry);
             }
         }
         if (!$ok) {

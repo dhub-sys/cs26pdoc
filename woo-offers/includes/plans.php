@@ -195,6 +195,6 @@ final class Plans
         if ($wpdb->get_var($wpdb->prepare('SELECT id FROM ' . Install::packages() . ' WHERE plan_id=%d LIMIT 1', $id))) {
             throw new \RuntimeException('Το πλάνο χρησιμοποιείται από πακέτα και δεν διαγράφεται. Μπορείτε να το απενεργοποιήσετε.');
         }
-        $wpdb->delete(Install::plans(), ['id' => $id]);
+        Trash::move('plan', self::find($id)['name'] ?? '', ['plans' => ['id', [$id]]]);
     }
 }

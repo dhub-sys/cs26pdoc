@@ -21,7 +21,7 @@ final class Settings
             'vat_rate' => 24, 'price_mode' => 'auto', 'offer_incl' => 1,
             'pull_short' => 1, 'pull_attributes' => 1, 'pull_long' => 0,
             'number_format' => '{year}-{num}', 'number_pad' => 3, 'valid_days' => 30,
-            'cover' => 1, 'cover_style' => 'slant', 'mail_from' => '', 'mail_from_name' => '', 'show_images' => 1, 'show_sku' => 1, 'show_desc' => 1, 'show_links' => 0, 'show_banks' => 1,
+            'cover' => 1, 'cover_style' => 'slant', 'mail_from' => '', 'mail_from_name' => '', 'mail_limit' => 60, 'show_images' => 1, 'show_sku' => 1, 'show_desc' => 1, 'show_links' => 0, 'show_banks' => 1,
             'sum_brk' => 0, 'sum_gap' => 7, 'banks_brk' => 0, 'banks_gap' => 7,
             'spec_cols' => 2, 'spec_style' => 'divider', 'spec_size' => 'small',
             'doc_title' => 'Οικονομική προσφορά', 'intro' => '', 'footer' => '',
@@ -50,6 +50,9 @@ final class Settings
         self::$cache = null;
     }
 
+    /** What saving this would store. */
+    public static function draft(array $in): array { return self::sanitize($in); }
+
     public static function save(array $in): void { self::store(self::sanitize($in)); }
 
     /** Uses unsaved settings for the rest of this request. */
@@ -68,6 +71,7 @@ final class Settings
             throw new \RuntimeException('Το email αποστολέα δεν είναι έγκυρο.');
         }
         $s['mail_from'] = sanitize_email($from);
+        $s['mail_limit'] = (int) Offer::clamp($in['mail_limit'] ?? $s['mail_limit'], 0, 5000);
         $s['mail_from_name'] = self::plain_name($text('mail_from_name'));
         $s['renew_days'] = implode(', ', Services::days($in['renew_days'] ?? ''));
         foreach (['renew_hour', 'digest_hour'] as $k) {
@@ -127,6 +131,9 @@ final class Settings
         if (($file['size'] ?? 0) > 3 * MB_IN_BYTES) {
             throw new \RuntimeException('Η εικόνα ξεπερνά τα 3 MB.');
         }
+        if ($key === 'signature') {
+            return self::upload_signature($file);
+        }
         require_once ABSPATH . 'wp-admin/includes/file.php';
         $up = wp_handle_upload($file, ['test_form' => false, 'mimes' => ['png' => 'image/png', 'jpg|jpeg' => 'image/jpeg', 'webp' => 'image/webp']]);
         if (!empty($up['error']) || empty($up['file'])) {
@@ -140,10 +147,59 @@ final class Settings
         return self::logo_url($key);
     }
 
+    // ---- The signature is kept in the database: a file in the uploads folder can be opened by anyone who finds its name. ----
+
+    const SIGNATURE = 'woo_offers_signature';
+
+    public static function signature(): string
+    {
+        return self::get('signature') === 'private' ? (string) base64_decode((string) get_option(self::SIGNATURE, '')) : '';
+    }
+
+    private static function keep_signature(string $bin): bool
+    {
+        $b64 = base64_encode($bin);
+        update_option(self::SIGNATURE, $b64, false);
+        wp_cache_delete(self::SIGNATURE, 'options');
+        if (get_option(self::SIGNATURE) !== $b64) {
+            return false;
+        }
+        self::store(['signature' => 'private'] + self::all());
+        return true;
+    }
+
+    private static function upload_signature(array $file): string
+    {
+        $tmp = is_string($file['tmp_name'] ?? null) ? $file['tmp_name'] : '';
+        $info = $tmp !== '' && empty($file['error']) && is_uploaded_file($tmp) ? @getimagesize($tmp) : false;
+        if (!$info || !in_array($info[2], [IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_WEBP], true)) {
+            throw new \RuntimeException('Η εικόνα δεν ανέβηκε. Επιτρέπονται αρχεία PNG, JPG και WebP.');
+        }
+        if ($file['size'] > MB_IN_BYTES) {
+            throw new \RuntimeException('Η εικόνα της υπογραφής πρέπει να είναι έως 1 MB.');
+        }
+        if (!self::keep_signature((string) file_get_contents($tmp))) {
+            throw new \RuntimeException('Η βάση δεδομένων δεν δέχτηκε την εικόνα. Δοκιμάστε μικρότερο αρχείο.');
+        }
+        return self::logo_url('signature');
+    }
+
+    /** Versions before 2.4 had it in the uploads folder. The file goes only after the copy is read back. */
+    public static function hide_signature(): void
+    {
+        $path = self::logo_path('signature');
+        if ($path !== '' && ($bin = (string) @file_get_contents($path)) !== '' && self::keep_signature($bin)) {
+            wp_delete_file($path);
+        }
+    }
+
     public static function set_logo(string $key, string $relative): void
     {
         if (!isset(self::LOGOS[$key])) {
             return;
+        }
+        if ($key === 'signature') {
+            delete_option(self::SIGNATURE);
         }
         $old = self::logo_path($key);
         $s = self::all();
@@ -157,6 +213,11 @@ final class Settings
     public static function logo_url(string $key): string
     {
         $rel = (string) self::get($key);
+        if ($key === 'signature' && $rel === 'private') {
+            $bin = self::signature();
+            $info = $bin !== '' ? @getimagesizefromstring($bin) : false;
+            return $info ? 'data:' . $info['mime'] . ';base64,' . base64_encode($bin) : '';
+        }
         return $rel !== '' ? set_url_scheme(wp_get_upload_dir()['baseurl'] . '/' . str_replace('\\', '/', $rel)) : '';
     }
 
@@ -189,6 +250,6 @@ final class Settings
 
     public static function access(): array
     {
-        return array_merge(['slug' => 'offers-dashboard', 'roles' => ['administrator', 'shop_manager', Install::OPERATOR], 'site_key' => '', 'secret_key' => ''], (array) get_option('woo_offers_access', []));
+        return array_merge(['slug' => 'offers-dashboard', 'roles' => ['administrator', 'shop_manager', Install::OPERATOR], 'site_key' => '', 'secret_key' => '', 'cloudflare' => 0, 'wipe' => 0], (array) get_option('woo_offers_access', []));
     }
 }

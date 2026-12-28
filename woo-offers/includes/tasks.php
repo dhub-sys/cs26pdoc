@@ -448,9 +448,16 @@ final class Tasks
         global $wpdb;
         $t = self::find($id);
         if ($t['series']) {
-            $following ? self::cut($t) : self::ahead($t);
+            $following ? self::cut($t, true) : self::ahead($t);
         }
-        self::drop([$id]);
+        self::trash([$id], $t['title']);
+    }
+
+    private static function trash(array $ids, string $label): void
+    {
+        if ($ids) {
+            Trash::move('task', $label, ['tasks' => ['id', $ids], 'assignees' => ['task_id', $ids], 'comments' => ['task_id', $ids]]);
+        }
     }
 
     private static function drop(array $ids): void
@@ -476,10 +483,11 @@ final class Tasks
     }
 
     /** Ends a series at this repetition: later ones that were not touched go away. */
-    private static function cut(array $t): void
+    private static function cut(array $t, bool $keep = false): void
     {
         global $wpdb;
-        self::drop($wpdb->get_col($wpdb->prepare('SELECT id FROM ' . Install::tasks() . " WHERE series=%d AND id>%d AND status='todo'", $t['series'], $t['id'])));
+        $ids = $wpdb->get_col($wpdb->prepare('SELECT id FROM ' . Install::tasks() . " WHERE series=%d AND id>%d AND status='todo'", $t['series'], $t['id']));
+        $keep ? self::trash($ids, $t['title'] . ' (' . count($ids) . ' επόμενες)') : self::drop($ids);
         $wpdb->update(Install::tasks(), ['rule' => ''], ['series' => $t['series']]);
     }
 

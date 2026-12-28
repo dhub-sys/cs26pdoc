@@ -10,7 +10,7 @@ final class App
         'bad' => 'Τα στοιχεία δεν είναι σωστά ή ο λογαριασμός δεν έχει πρόσβαση.',
         'human' => 'Ο έλεγχος ασφαλείας δεν ολοκληρώθηκε. Δοκίμασε ξανά.',
         'locked' => 'Έγιναν πολλές προσπάθειες. Δοκίμασε ξανά σε λίγη ώρα.',
-        'setup' => 'Η σύνδεση δεν έχει ενεργοποιηθεί ακόμη: λείπουν τα κλειδιά Turnstile (WooCommerce → Προσφορές PDF).',
+        'setup' => 'Η σύνδεση δεν έχει ενεργοποιηθεί ακόμη: λείπουν τα κλειδιά Turnstile (wp-admin → Co.In).',
         'expired' => 'Η διαδικασία σύνδεσης έληξε. Συνδέσου ξανά.',
         'code' => 'Ο κωδικός δεν είναι σωστός.',
         'code_expired' => 'Ο κωδικός δεν ισχύει πλέον. Ζήτησε νέο κωδικό.',
@@ -34,12 +34,50 @@ final class App
         if (is_admin() || wp_doing_ajax() || wp_doing_cron() || (defined('WP_CLI') && WP_CLI)) {
             return false;
         }
-        if (isset($_GET['woo_offers'])) {
-            return true;
+        if (!get_option('permalink_structure')) {
+            return isset($_GET['woo_offers']);
         }
         $path = trim(rawurldecode((string) parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH)), '/');
         $home = trim((string) parse_url(self::base(), PHP_URL_PATH), '/');
         return $path !== '' && $path === trim($home . '/' . Settings::access()['slug'], '/');
+    }
+
+    /** The site is served over https. */
+    public static function https(): bool { return wp_parse_url(self::base(), PHP_URL_SCHEME) === 'https'; }
+
+    /** A server behind a proxy may not know that the visitor came by https; the mark in the address stops an endless loop. */
+    private static function force_https(): void
+    {
+        if (!self::https() || is_ssl() || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https' || isset($_GET['wo_https']) || ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+            return;
+        }
+        wp_safe_redirect(set_url_scheme(self::url(array_map('strval', array_filter(array_diff_key(wp_unslash($_GET), ['woo_offers' => 1]), 'is_scalar')) + ['wo_https' => 1]), 'https'), 302);
+        exit;
+    }
+
+    private static string $nonce = '';
+
+    /** Attribute that lets a script of the page run. */
+    public static function nonce(): string { return ' nonce="' . self::$nonce . '"'; }
+
+    /** Only scripts of the plugin and of Turnstile run, whatever text ends up in a page. */
+    private static function policy(): void
+    {
+        self::$nonce = bin2hex(random_bytes(16));
+        $own = [];
+        foreach ([plugins_url('', WOO_OFFERS_FILE), wp_get_upload_dir()['baseurl'], self::base()] as $u) { // The site may answer with and without www.
+            $p = wp_parse_url($u);
+            if (!empty($p['host'])) {
+                $own[] = $p['host'] . (isset($p['port']) ? ':' . $p['port'] : '');
+            }
+        }
+        $own = "'self' " . implode(' ', array_unique($own));
+        $csp = "default-src 'none'; script-src $own 'nonce-" . self::$nonce . "' https://challenges.cloudflare.com; style-src $own 'unsafe-inline'; font-src $own; img-src $own https: data: blob:; "
+            . "connect-src $own; frame-src $own blob: https://challenges.cloudflare.com; object-src 'self' blob:; form-action $own; base-uri 'none'; frame-ancestors 'self'";
+        $csp = (string) apply_filters('woo_offers_csp', $csp);
+        if ($csp !== '') {
+            header('Content-Security-Policy: ' . $csp);
+        }
     }
 
     public static function can_configure(): bool { return current_user_can('manage_woocommerce'); }
@@ -55,13 +93,15 @@ final class App
     public static function run(): void
     {
         if (!function_exists('WC')) {
-            wp_die('Το plugin προσφορών χρειάζεται ενεργό το WooCommerce.');
+            wp_die('Το Co.In χρειάζεται ενεργό το WooCommerce.');
         }
         Install::maybe();
         foreach (['DONOTCACHEPAGE', 'DONOTCACHEOBJECT', 'DONOTMINIFY'] as $c) {
             defined($c) || define($c, true);
         }
+        self::force_https();
         nocache_headers();
+        self::policy();
         header('X-Robots-Tag: noindex, nofollow');
         header('X-Frame-Options: SAMEORIGIN');
         header('X-Content-Type-Options: nosniff');
@@ -156,8 +196,16 @@ final class App
         exit;
     }
 
+    /** Form that this request saves: [action, input], for the log. */
+    private static ?array $saving = null;
+
     public static function json(array $data, int $status = 200): void
     {
+        if (self::$saving && $status < 400) {
+            [$action, $in] = self::$saving;
+            self::$saving = null;
+            Log::saved($action, $in);
+        }
         while (ob_get_level()) {
             ob_end_clean();
         }
@@ -174,6 +222,7 @@ final class App
         while (ob_get_level()) {
             ob_end_clean();
         }
+        header_remove('Content-Security-Policy'); // It would also bind the PDF viewer of the browser.
         status_header(200);
         header('Content-Type: application/pdf');
         header('Content-Length: ' . strlen($bin));
@@ -194,6 +243,7 @@ final class App
         }
         $in = strpos($_SERVER['CONTENT_TYPE'] ?? '', 'application/json') === 0 ? json_decode((string) file_get_contents('php://input'), true) : [];
         $in = is_array($in) ? $in : [];
+        self::$saving = isset(Log::SAVES[$action]) ? [$action, $in] : null;
         try {
             switch ($action) {
                 case 'search':
@@ -287,11 +337,7 @@ final class App
                         self::output(Pdf::sample_cover(), 'cover.pdf', false);
                     }
                     if ($action === 'settings') {
-                        $ips = isset($in['ip_list']) ? IpAllow::clean(['list' => $in['ip_list'], 'scope' => $in['ip_scope'] ?? ''], true) : null;
-                        Settings::save($in);
-                        if ($ips) {
-                            update_option(IpAllow::OPTION, $ips);
-                        }
+                        self::save_settings($in);
                         self::json(['ok' => true]);
                     }
                     if ($action === 'upload') {
@@ -308,6 +354,30 @@ final class App
             self::json(['error' => 'Παρουσιάστηκε σφάλμα. Λεπτομέρειες υπάρχουν στο αρχείο σφαλμάτων του site.'], 500);
         }
         self::json(['error' => 'Άγνωστη ενέργεια.'], 400);
+    }
+
+    private static function save_settings(array $in): void
+    {
+        $old = Settings::all();
+        $changes = Guard::changes($old, Settings::draft($in));
+        $was = IpAllow::settings();
+        $ips = $was;
+        // Who may come in is decided by administrators, as in wp-admin.
+        if (isset($in['ip_list']) && current_user_can('manage_options')) {
+            $ips = IpAllow::clean(['list' => $in['ip_list'], 'scope' => $in['ip_scope'] ?? ''], true);
+            $changes += Guard::ips($was, $ips);
+        }
+        if ($changes) {
+            if (!is_string($in['password'] ?? null) || $in['password'] === '') {
+                self::json(['error' => 'Χρειάζεται ο κωδικός πρόσβασής σου.', 'confirm' => array_keys($changes)], 422);
+            }
+            Auth::confirm($in['password']);
+        }
+        Settings::save($in);
+        if ($ips !== $was) {
+            update_option(IpAllow::OPTION, $ips);
+        }
+        $changes ? Guard::tell($changes) : Log::add('settings', 'Αποθήκευση ρυθμίσεων');
     }
 
     private static function send(array $in): void

@@ -228,8 +228,8 @@ final class Offer
 
     public static function delete(int $id): void
     {
-        global $wpdb;
-        $wpdb->delete(Install::offers(), ['id' => $id]);
+        $o = self::find($id);
+        Trash::move('offer', $o ? $o['number'] . ' · ' . $o['customer']['name'] : '', ['offers' => ['id', [$id]]]);
     }
 
     public static function mark_sent(int $id): void

@@ -102,10 +102,8 @@ final class Contracts
 
     public static function delete(int $id): void
     {
-        global $wpdb;
-        $wpdb->delete(Install::works(), ['contract_id' => $id]);
-        $wpdb->delete(Install::reports(), ['contract_id' => $id]);
-        $wpdb->delete(Install::contracts(), ['id' => $id]);
+        $c = self::find($id);
+        Trash::move('contract', $c ? $c['number'] . ' · ' . $c['customer']['name'] : '', ['contracts' => ['id', [$id]], 'works' => ['contract_id', [$id]], 'reports' => ['contract_id', [$id]]]);
     }
 
     /** Contracts with the state of a month: number of finished work, whether its report was sent. */
@@ -212,7 +210,11 @@ final class Contracts
     {
         global $wpdb;
         $c = self::need($in['contract'] ?? 0);
-        $wpdb->delete(Install::works(), ['id' => absint($in['id'] ?? 0), 'contract_id' => $c['id']]);
+        $id = absint($in['id'] ?? 0);
+        $title = $wpdb->get_var($wpdb->prepare('SELECT title FROM ' . Install::works() . ' WHERE id=%d AND contract_id=%d', $id, $c['id']));
+        if ($title !== null) {
+            Trash::move('work', $c['number'] . ' · ' . $title, ['works' => ['id', [$id]]]);
+        }
         return $c;
     }
 

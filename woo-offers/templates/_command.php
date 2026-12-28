@@ -11,6 +11,8 @@ $go('Προσφορές', ['v' => 'offers']); $go('Πακέτα', ['v' => 'packa
 if (App::can_configure()) {
     $go('Στατιστικά', ['v' => 'stats']);
     foreach (['company' => 'Επιχείρηση', 'brand' => 'Λογότυπα & χρώματα', 'cover' => 'Εξώφυλλο', 'banks' => 'Τράπεζες', 'prices' => 'Τιμές & προϊόντα', 'texts' => 'Κείμενα & έγγραφο', 'estimates' => 'Αιτήματα', 'renewals' => 'Ανανεώσεις', 'schedule' => 'Πρόγραμμα & χειριστές', 'mail' => 'Email', 'security' => 'Ασφάλεια'] as $k => $l) $go('Ρυθμίσεις: ' . $l, ['v' => 'settings'], '', '#' . $k);
+    $go('Ιστορικό ενεργειών', ['v' => 'log']);
+    $go('Κάδος', ['v' => 'trash']);
 } ?>
-<script>window.WO.commands=<?php echo wp_json_encode($commands, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE); ?>;</script>
+<script<?php echo \WooOffers\App::nonce(); ?>>window.WO.commands=<?php echo wp_json_encode($commands, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE); ?>;</script>
 <dialog id="wo-cmd" class="wo-dialog is-cmd" aria-label="Αναζήτηση και δημιουργία"><div class="wo-cmd-bar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input type="text" role="combobox" aria-expanded="true" aria-controls="wo-cmd-list" placeholder="Πελάτης, έγγραφο, εργασία ή σελίδα…" aria-label="Αναζήτηση" autocomplete="off" spellcheck="false"><button type="button" class="wo-close" data-close aria-label="Κλείσιμο">×</button></div><div id="wo-cmd-list" role="listbox"></div></dialog>

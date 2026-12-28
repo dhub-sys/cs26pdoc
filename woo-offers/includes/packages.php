@@ -202,9 +202,8 @@ final class Packages
 
     public static function delete(int $id): void
     {
-        global $wpdb;
-        $wpdb->delete(Install::entries(), ['package_id' => $id]);
-        $wpdb->delete(Install::packages(), ['id' => $id]);
+        $p = self::find($id);
+        Trash::move('package', $p ? $p['number'] . ' · ' . $p['customer']['name'] : '', ['packages' => ['id', [$id]], 'entries' => ['package_id', [$id]]]);
     }
 
     public static function mark_sent(int $id): void
@@ -259,7 +258,10 @@ final class Packages
         if (!$p) {
             throw new \RuntimeException('Το πακέτο δεν υπάρχει πλέον.');
         }
-        $wpdb->delete(Install::entries(), ['id' => $id, 'package_id' => $package]);
+        $title = $wpdb->get_var($wpdb->prepare('SELECT title FROM ' . Install::entries() . ' WHERE id=%d AND package_id=%d', $id, $package));
+        if ($title !== null) {
+            Trash::move('entry', $p['number'] . ' · ' . $title, ['entries' => ['id', [$id]]]);
+        }
         return $p;
     }
 

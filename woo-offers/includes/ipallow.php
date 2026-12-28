@@ -19,10 +19,31 @@ final class IpAllow
         return ['list' => is_string($s['list'] ?? null) ? $s['list'] : '', 'scope' => ($s['scope'] ?? '') === 'operators' ? 'operators' : 'all'];
     }
 
+    /** Networks of Cloudflare (cloudflare.com/ips). Only these are believed about who the visitor is. */
+    const CLOUDFLARE = "173.245.48.0/20\n103.21.244.0/22\n103.22.200.0/22\n103.31.4.0/22\n141.101.64.0/18\n108.162.192.0/18\n190.93.240.0/20\n188.114.96.0/20\n197.234.240.0/22\n198.41.128.0/17\n162.158.0.0/15\n104.16.0.0/13\n104.24.0.0/14\n172.64.0.0/13\n131.0.72.0/22\n2400:cb00::/32\n2606:4700::/32\n2803:f800::/32\n2405:b500::/32\n2405:8100::/32\n2a06:98c0::/29\n2c0f:f248::/32";
+
     public static function ip(): string
     {
-        // Behind a proxy that does not restore the visitor address, use this filter.
-        return (string) apply_filters('woo_offers_client_ip', $_SERVER['REMOTE_ADDR'] ?? '');
+        $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+        if (Settings::access()['cloudflare'] && self::match($ip, self::CLOUDFLARE)) {
+            $real = trim((string) ($_SERVER['HTTP_CF_CONNECTING_IP'] ?? ''));
+            $ip = self::binary($real) !== null ? $real : $ip;
+        }
+        // For any other proxy that does not restore the visitor address.
+        return (string) apply_filters('woo_offers_client_ip', $ip);
+    }
+
+    /** What one visitor holds: an IPv4 address, or a whole /64 in IPv6. */
+    public static function network(): string
+    {
+        $bin = self::binary(self::ip());
+        return $bin !== null && strlen($bin) === 16 ? bin2hex(substr($bin, 0, 8)) . '/64' : ($bin === null ? '' : (string) inet_ntop($bin));
+    }
+
+    /** Requests come through Cloudflare and the setting for it is off. */
+    public static function cloudflare_off(): bool
+    {
+        return !Settings::access()['cloudflare'] && isset($_SERVER['HTTP_CF_CONNECTING_IP']) && self::match((string) ($_SERVER['REMOTE_ADDR'] ?? ''), self::CLOUDFLARE);
     }
 
     /** One address or range on each line; what follows # is a comment. */
@@ -107,5 +128,5 @@ final class IpAllow
         return false;
     }
 
-    const PROXY_NOTE = 'Το site φαίνεται να είναι πίσω από proxy ή CDN (π.χ. Cloudflare). Ίσως όλοι οι επισκέπτες να έρχονται με την ίδια IP, οπότε η λίστα δεν θα τους ξεχωρίζει. Έλεγξε ότι η διεύθυνση που φαίνεται εδώ είναι όντως η δική σου πριν τη χρησιμοποιήσεις.';
+    const PROXY_NOTE = 'Το site φαίνεται να είναι πίσω από proxy ή CDN (π.χ. Cloudflare). Ίσως όλοι οι επισκέπτες να έρχονται με την ίδια IP, οπότε η λίστα δεν θα τους ξεχωρίζει. Έλεγξε ότι η διεύθυνση που φαίνεται εδώ είναι όντως η δική σου πριν τη χρησιμοποιήσεις. Για το Cloudflare υπάρχει επιλογή στο wp-admin → Co.In.';
 }

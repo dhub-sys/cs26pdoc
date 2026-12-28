@@ -46,7 +46,7 @@ final class Auth
 
     private static function cookie(string $name, string $value, int $expires): void
     {
-        setcookie($name, $value, ['expires' => $expires, 'path' => COOKIEPATH ?: '/', 'domain' => COOKIE_DOMAIN ?: '', 'secure' => is_ssl(), 'httponly' => true, 'samesite' => 'Lax']);
+        setcookie($name, $value, ['expires' => $expires, 'path' => COOKIEPATH ?: '/', 'domain' => COOKIE_DOMAIN ?: '', 'secure' => is_ssl() || App::https(), 'httponly' => true, 'samesite' => 'Lax']);
     }
 
     private static function read(string $name): string
@@ -90,15 +90,37 @@ final class Auth
         return ($body['success'] ?? false) === true;
     }
 
+    /** Security plugins count failures through this action of WordPress. */
+    private static function failed(string $login, $result): void
+    {
+        do_action('wp_login_failed', $login, is_wp_error($result) ? $result : new \WP_Error('woo_offers_refused', 'Co.In: sign-in refused.'));
+    }
+
+    /** The password once more, before a sensitive change by the signed-in person. */
+    public static function confirm(string $pass): void
+    {
+        $user = wp_get_current_user();
+        $key = 'confirm:' . $user->ID;
+        if (self::hits($key) >= 5) {
+            throw new \RuntimeException('Έγιναν πολλές προσπάθειες. Δοκίμασε ξανά σε 15 λεπτά.');
+        }
+        if (!wp_check_password($pass, $user->user_pass, $user->ID)) {
+            self::hit($key);
+            throw new \RuntimeException('Ο κωδικός πρόσβασης δεν είναι σωστός.');
+        }
+    }
+
     /** @return string '' on success, else a message code */
     public static function login(array $post): string
     {
         global $wpdb;
         $wpdb->query($wpdb->prepare('DELETE FROM ' . Install::auth() . ' WHERE expires<%d', time()));
-        $login = trim((string) ($post['log'] ?? ''));
+        $login = mb_substr(trim((string) ($post['log'] ?? '')), 0, 200);
         $pass = (string) ($post['pwd'] ?? '');
-        $ip = 'ip:' . IpAllow::ip();
-        $name = 'login:' . mb_strtolower($login);
+        $ip = 'ip:' . IpAllow::network();
+        // Counted per account, however its name is typed: WordPress reads "user<x>" and the email as the same user.
+        $known = $login !== '' ? get_user_by('login', $login) ?: (is_email($login) ? get_user_by('email', $login) : false) : false;
+        $name = 'login:' . ($known ? $known->ID : mb_strtolower(sanitize_user($login)));
         if (!self::configured()) {
             return 'setup';
         }
@@ -108,9 +130,11 @@ final class Auth
         // Honeypot: people never see this field. Bots get the same answer as a wrong password.
         if (($post[self::HONEYPOT] ?? '') !== '') {
             self::hit($ip);
+            self::failed($login, null);
             return 'bad';
         }
         if (!self::turnstile((string) ($post['cf-turnstile-response'] ?? ''))) {
+            self::hit($ip); // Each check is a call to Cloudflare.
             return 'human';
         }
         // Core password checks only: no WordPress session is opened here.
@@ -121,6 +145,7 @@ final class Auth
         if (!$user instanceof \WP_User || !self::allowed($user)) {
             self::hit($ip);
             self::hit($name);
+            self::failed($login, $user);
             return 'bad';
         }
         if (!IpAllow::allowed($user)) {
@@ -152,7 +177,7 @@ final class Auth
         self::hit('sent:' . $user->ID, HOUR_IN_SECONDS);
         $company = Settings::get('company');
         $body = '<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;padding:28px;border:1px solid #e5e9f0;border-radius:16px;color:#172033">'
-            . '<h2 style="margin:0 0 10px">Κωδικός σύνδεσης</h2><p>Ο κωδικός σου για την εφαρμογή προσφορών «' . esc_html($company) . '» είναι:</p>'
+            . '<h2 style="margin:0 0 10px">Κωδικός σύνδεσης</h2><p>Ο κωδικός σου για το Co.In της «' . esc_html($company) . '» είναι:</p>'
             . '<div style="font-size:34px;font-weight:700;letter-spacing:9px;margin:22px 0;color:#1d4ed8">' . $code . '</div>'
             . '<p>Ισχύει για 5 λεπτά και χρησιμοποιείται μία φορά.</p>'
             . '<p style="color:#667085;font-size:13px">Αν δεν προσπάθησες εσύ να συνδεθείς, κάποιος γνωρίζει τον κωδικό πρόσβασής σου: άλλαξέ τον.</p></div>';
@@ -197,6 +222,7 @@ final class Auth
         self::insert('session', hash('sha256', $raw), $uid, self::SESSION_TTL, self::fingerprint($user));
         self::cookie(self::C_SESSION, $raw, time() + self::SESSION_TTL);
         self::cookie(self::C_PENDING, '', 1);
+        Log::add('login', 'Σύνδεση στην εφαρμογή', 1, $uid);
         return '';
     }
 
@@ -228,6 +254,16 @@ final class Auth
     public static function csrf(): string { return hash_hmac('sha256', 'csrf', self::$token); }
 
     public static function check_csrf(string $given): bool { return self::$token !== '' && hash_equals(self::csrf(), $given); }
+
+    /** "Log out everywhere" of the WordPress profile closes the app too. */
+    public static function end_all(): void
+    {
+        global $wpdb;
+        $id = absint($_POST['user_id'] ?? 0);
+        if ($id && current_user_can('edit_user', $id) && wp_verify_nonce(is_string($_POST['nonce'] ?? null) ? sanitize_key($_POST['nonce']) : '', 'update-user_' . $id)) {
+            $wpdb->query($wpdb->prepare('DELETE FROM ' . Install::auth() . " WHERE user_id=%d AND kind IN ('session','pending')", $id));
+        }
+    }
 
     public static function logout(): void
     {

@@ -25,6 +25,8 @@ final class Install
     public static function assignees(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_assignees'; }
     public static function notes(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_notes'; }
     public static function comments(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_comments'; }
+    public static function log(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_log'; }
+    public static function trash(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_trash'; }
     public static function entries(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_entries'; }
 
     public static function maybe(): void
@@ -41,6 +43,16 @@ final class Install
             self::run();
         }
         $wpdb->query("SELECT RELEASE_LOCK('woo_offers_install')");
+    }
+
+    /** Only the label; users and rights of the role stay as they are. */
+    private static function rename_role(): void
+    {
+        $r = wp_roles();
+        if (($r->roles[self::OPERATOR]['name'] ?? '') === 'Χειριστής προσφορών') {
+            $r->roles[self::OPERATOR]['name'] = $r->role_names[self::OPERATOR] = 'Χειριστής Co.In';
+            update_option($r->role_key, $r->roles);
+        }
     }
 
     public static function run(): void
@@ -328,6 +340,28 @@ final class Install
   KEY day (day),
   KEY followup (followup)
 ) $c;");
+        dbDelta('CREATE TABLE ' . self::log() . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  ip varchar(45) NOT NULL DEFAULT '',
+  action varchar(12) NOT NULL,
+  label varchar(500) NOT NULL DEFAULT '',
+  n int(10) unsigned NOT NULL DEFAULT 1,
+  ts int(10) unsigned NOT NULL,
+  PRIMARY KEY  (id),
+  KEY who (user_id,action,ts),
+  KEY ts (ts)
+) $c;");
+        dbDelta('CREATE TABLE ' . self::trash() . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  kind varchar(12) NOT NULL,
+  label varchar(300) NOT NULL DEFAULT '',
+  data longtext NOT NULL,
+  user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  ts int(10) unsigned NOT NULL,
+  PRIMARY KEY  (id),
+  KEY ts (ts)
+) $c;");
         // One small table for OTP steps, sessions and failed-attempt counters.
         dbDelta('CREATE TABLE ' . self::auth() . " (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -346,13 +380,18 @@ final class Install
         $old = (int) get_option('woo_offers_db');
         if ($old < 6) {
             // Operators sign in to the app only; the role gives nothing in WordPress itself.
-            add_role(self::OPERATOR, 'Χειριστής προσφορών', ['read' => true]);
+            add_role(self::OPERATOR, 'Χειριστής Co.In', ['read' => true]);
             $access = get_option('woo_offers_access');
             if (is_array($access) && isset($access['roles'])) {
                 $access['roles'] = array_values(array_unique(array_merge((array) $access['roles'], [self::OPERATOR])));
                 update_option('woo_offers_access', $access);
             }
             Clients::import();
+        }
+        if ($old && $old < 9) {
+            self::rename_role();
+            Settings::hide_signature();
+            Pdf::forget_old_cache();
         }
         Scheduler::plan();
         update_option('woo_offers_db', DB_VERSION);

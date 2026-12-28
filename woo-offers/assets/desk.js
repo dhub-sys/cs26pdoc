@@ -180,7 +180,7 @@
       var b = e.target.closest('[data-pl]'), t = e.target; if (b) return fresh(b.dataset.pl, { day: day });
       b = t.closest('[data-st]'); if (b) return b.dataset.st === 'done' ? busy(b, answer('task', b.closest('[data-id]').dataset.id, 'done')).catch(fail) : status(b, { status: b.dataset.st });
       b = t.closest('[data-edit]'); if (b) return busy(b, api('task_get', { id: +b.closest('[data-id]').dataset.id })).then(function (r) { openTask(r.task); }).catch(fail);
-      b = t.closest('[data-delete]'); if (b) return busy(b, api('task_get', { id: +b.closest('[data-id]').dataset.id })).then(function (r) { dropping = { id: r.task.id, to: b.dataset.delete }; if (r.task.series) $('#wo-scope-ask').showModal(); else if (confirm('Να διαγραφεί οριστικά, μαζί με τα σχόλια;')) drop(b, ''); }).catch(fail);
+      b = t.closest('[data-delete]'); if (b) return busy(b, api('task_get', { id: +b.closest('[data-id]').dataset.id })).then(function (r) { dropping = { id: r.task.id, to: b.dataset.delete }; if (r.task.series) $('#wo-scope-ask').showModal(); else if (confirm('Να διαγραφεί, μαζί με τα σχόλια; Μένει 90 ημέρες στον κάδο.')) drop(b, ''); }).catch(fail);
       b = t.closest('[data-uncomment]'); if (b) { if (confirm('Να διαγραφεί το σχόλιο;')) busy(b, api('comment_delete', { id: +b.dataset.uncomment })).then(function () { refresh(); }).catch(fail); return; }
       if (t.matches('[data-slot]')) return fresh('task', { day: day, time: t.dataset.slot });
       // On a phone a day of the month has only its numbers, so it opens.
@@ -241,7 +241,7 @@
     rf.addEventListener('submit', function (e) { e.preventDefault(); var d = collect(rf); d.ids = $$('#wo-remind-list input:checked').map(function (i) { return +i.value; }); busy(e.submitter, api('service_remind', d)).then(reload).catch(fail); });
     var act = {
       new: function () { openEdit(null); }, edit: function (b, s) { openEdit(s); },
-      delete: function (b) { if (confirm('Να διαγραφεί οριστικά η υπηρεσία;')) busy(b, api('service_delete', { id: +E.id.value })).then(reload).catch(fail); },
+      delete: function (b) { if (confirm('Να διαγραφεί η υπηρεσία; Μένει 90 ημέρες στον κάδο.')) busy(b, api('service_delete', { id: +E.id.value })).then(reload).catch(fail); },
       pay: function (b, s) { pf.reset(); pf.elements.amount.disabled = false; $('.wo-lead', pay).textContent = s.client + ' · ' + s.name + (s.label ? ' · ' + s.label : '') + ' · λήξη ' + s.dmy; set(pf, { id: s.id, expiry: s.expiry_date, paid_on: WO.today, amount: s.gross, new_expiry: s.next }); pay.showModal(); },
       remind: function (b, s) {
         // Other services of the customer can go in the same message; those that end within a month are already in.
@@ -258,7 +258,7 @@
     var f = $('form', item);
     document.addEventListener('click', function (e) {
       var b = e.target.closest('[data-item]'), k = b && b.dataset.item; if (!b) return;
-      if (k === 'delete') { if (confirm('Να διαγραφεί οριστικά;')) busy(b, api('item_delete', { id: +f.elements.id.value })).then(reload).catch(fail); return; }
+      if (k === 'delete') { if (confirm('Να διαγραφεί; Μένει 90 ημέρες στον κάδο.')) busy(b, api('item_delete', { id: +f.elements.id.value })).then(reload).catch(fail); return; }
       f.reset(); set(f, k === 'edit' ? JSON.parse(b.closest('[data-row]').dataset.row) : { id: '', months: 12, active: 1 }); $('[data-item=delete]', f).hidden = k !== 'edit'; item.showModal(); f.elements.name.focus();
     });
     f.addEventListener('submit', function (e) { e.preventDefault(); busy(e.submitter, api('item_save', collect(f))).then(reload).catch(fail); });
@@ -274,7 +274,7 @@
   if (clientForm) (function () {
     clientForm.addEventListener('input', touch);
     clientForm.addEventListener('submit', function (e) { e.preventDefault(); var d = collect(clientForm); d.id = +clientForm.dataset.id; busy(e.submitter, api('client_save', d)).then(function (r) { clean(); toast('Αποθηκεύτηκε.'); if (d.id) reload(); else location.href = r.url; }).catch(fail); });
-    var del = $('#wo-client-delete'); if (del) del.addEventListener('click', function () { if (confirm('Να διαγραφεί οριστικά ο πελάτης;')) busy(del, api('client_delete', { id: +clientForm.dataset.id })).then(function (r) { clean(); location.href = r.url; }).catch(fail); });
+    var del = $('#wo-client-delete'); if (del) del.addEventListener('click', function () { if (confirm('Να διαγραφεί ο πελάτης; Μένει 90 ημέρες στον κάδο.')) busy(del, api('client_delete', { id: +clientForm.dataset.id })).then(function (r) { clean(); location.href = r.url; }).catch(fail); });
   })();
 
   // ---- Charts ---------------------------------------------------------------------------------
