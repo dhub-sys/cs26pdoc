@@ -1,0 +1,3 @@
+<?php defined('ABSPATH') || exit; // Window of one message. The text is shown without scripts and links that could leave the page. ?>
+<dialog id="wo-mail-view" class="wo-dialog is-mail"><div class="wo-dialog-bar"><strong></strong><button type="button" class="wo-close" data-close aria-label="Κλείσιμο">×</button></div><dl class="wo-mail-facts"></dl><iframe title="Μήνυμα" sandbox=""></iframe>
+<form class="wo-mail-again" hidden><label class="wo-field"><span>Αποστολή ξανά προς</span><input name="to" required></label><button type="submit" class="wo-btn is-primary">Αποστολή ξανά</button></form></dialog>

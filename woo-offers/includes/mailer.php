@@ -16,6 +16,9 @@ final class Mailer
         return $to;
     }
 
+    /** The message as the customer sees it: the text, and after it a part made by the plugin. */
+    public static function body(string $text, string $html): string { return '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#172033">' . nl2br(esc_html($text)) . $html . '</div>'; }
+
     /** Writes the message to the log first, so that messages sent at the same moment cannot pass the limit together. */
     private static function count(array $to, string $subject): int
     {
@@ -29,7 +32,7 @@ final class Mailer
         return $entry;
     }
 
-    /** $o: files (name => content), html (after the text), staff (message to an operator). */
+    /** $o: files (name => content), html (after the text), raw (whole message, in place of the text), staff (message to an operator), about (for the history: kind, doc, client). */
     public static function send(array $to, string $subject, string $text, array $o = []): void
     {
         $dir = '';
@@ -37,6 +40,12 @@ final class Mailer
         $mailer = null;
         $entry = empty($o['staff']) ? self::count($to, $subject) : 0;
         $ok = false;
+        $error = '';
+        $body = '';
+        $bcc = empty($o['staff']) ? array_values(array_diff(array_filter(array_map('trim', explode(',', (string) Settings::get('mail_bcc')))), $to)) : [];
+        $note = static function ($e) use (&$error): void {
+            $error = $e instanceof \WP_Error ? $e->get_error_message() : '';
+        };
         [$from, $name] = empty($o['staff']) ? Settings::sender() : ['', ''];
         $as_from = static fn() => $from;
         $as_name = static fn() => $name;
@@ -62,15 +71,20 @@ final class Mailer
             if (empty($o['staff']) && $reply = is_email($from) ?: is_email(Settings::get('email'))) {
                 $headers[] = 'Reply-To: ' . $reply;
             }
+            if ($bcc) {
+                $headers[] = 'Bcc: ' . implode(', ', $bcc);
+            }
             // Last in line, so that the chosen sender also wins over the default one of a mailer plugin; for this message only.
             if ($from !== '') {
                 add_filter('wp_mail_from', $as_from, PHP_INT_MAX);
                 add_filter('wp_mail_from_name', $as_name, PHP_INT_MAX);
                 add_action('phpmailer_init', $envelope, PHP_INT_MAX);
             }
-            $body = '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#172033">' . nl2br(esc_html($text)) . ($o['html'] ?? '') . '</div>';
+            $body = $o['raw'] ?? self::body($text, $o['html'] ?? '');
+            add_action('wp_mail_failed', $note);
             $ok = wp_mail($to, $subject, $body, $headers, $files);
         } finally {
+            remove_action('wp_mail_failed', $note);
             remove_filter('wp_mail_from', $as_from, PHP_INT_MAX);
             remove_filter('wp_mail_from_name', $as_name, PHP_INT_MAX);
             remove_action('phpmailer_init', $envelope, PHP_INT_MAX);
@@ -83,6 +97,9 @@ final class Mailer
             }
             if ($entry && !$ok) {
                 Log::drop($entry);
+            }
+            if ($body !== '' && empty($o['staff'])) {
+                Mails::add($o['about'] ?? [], $to, $bcc, $subject, $body, array_keys($o['files'] ?? []), $ok ? '' : ($error ?: 'Ο διακομιστής email δεν δέχτηκε το μήνυμα.'));
             }
         }
         if (!$ok) {

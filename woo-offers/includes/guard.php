@@ -6,7 +6,7 @@ defined('ABSPATH') || exit;
 /** Settings that an intruder would go for: they need the password again, and the administrators hear about every change. */
 final class Guard
 {
-    const KEYS = ['banks' => 'Τραπεζικοί λογαριασμοί', 'mail_from' => 'Email αποστολέα', 'mail_limit' => 'Όριο αποστολών'];
+    const KEYS = ['banks' => 'Τραπεζικοί λογαριασμοί', 'mail_from' => 'Email αποστολέα', 'mail_bcc' => 'Κρυφό αντίγραφο email', 'mail_limit' => 'Όριο αποστολών'];
 
     /** @return array<string, array{0:string,1:string}> name => [before, after] */
     public static function changes(array $old, array $new): array

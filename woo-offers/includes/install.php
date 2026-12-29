@@ -26,6 +26,7 @@ final class Install
     public static function notes(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_notes'; }
     public static function comments(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_comments'; }
     public static function log(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_log'; }
+    public static function mails(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_mails'; }
     public static function trash(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_trash'; }
     public static function entries(): string { global $wpdb; return $wpdb->prefix . 'woo_offers_entries'; }
 
@@ -210,6 +211,7 @@ final class Install
   price decimal(14,2) NOT NULL DEFAULT 0,
   months smallint(5) unsigned NOT NULL DEFAULT 12,
   remind varchar(100) NOT NULL DEFAULT '',
+  expired_text varchar(1000) NOT NULL DEFAULT '',
   active tinyint(1) NOT NULL DEFAULT 1,
   created_at datetime NOT NULL,
   PRIMARY KEY  (id)
@@ -221,6 +223,7 @@ final class Install
   name varchar(191) NOT NULL,
   label varchar(191) NOT NULL DEFAULT '',
   price decimal(14,2) NOT NULL DEFAULT 0,
+  qty int(10) unsigned NOT NULL DEFAULT 1,
   months smallint(5) unsigned NOT NULL DEFAULT 12,
   start_date date NULL,
   expiry_date date NOT NULL,
@@ -244,6 +247,7 @@ final class Install
   new_expiry date NOT NULL,
   paid_on date NOT NULL,
   amount decimal(14,2) NOT NULL DEFAULT 0,
+  qty int(10) unsigned NOT NULL DEFAULT 1,
   free tinyint(1) NOT NULL DEFAULT 0,
   note varchar(500) NOT NULL DEFAULT '',
   created_by bigint(20) unsigned NOT NULL DEFAULT 0,
@@ -352,6 +356,24 @@ final class Install
   KEY who (user_id,action,ts),
   KEY ts (ts)
 ) $c;");
+        dbDelta('CREATE TABLE ' . self::mails() . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  ts int(10) unsigned NOT NULL,
+  user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  client_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  kind varchar(12) NOT NULL DEFAULT 'other',
+  doc_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  recipients varchar(1000) NOT NULL DEFAULT '',
+  bcc varchar(500) NOT NULL DEFAULT '',
+  subject varchar(255) NOT NULL DEFAULT '',
+  body longtext NOT NULL,
+  files varchar(500) NOT NULL DEFAULT '',
+  status varchar(8) NOT NULL DEFAULT 'sent',
+  error varchar(500) NOT NULL DEFAULT '',
+  PRIMARY KEY  (id),
+  KEY client_id (client_id),
+  KEY ts (ts)
+) $c;");
         dbDelta('CREATE TABLE ' . self::trash() . " (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   kind varchar(12) NOT NULL,
@@ -392,6 +414,9 @@ final class Install
             self::rename_role();
             Settings::hide_signature();
             Pdf::forget_old_cache();
+        }
+        if ($old && $old < 10) {
+            Settings::renew_texts();
         }
         Scheduler::plan();
         update_option('woo_offers_db', DB_VERSION);

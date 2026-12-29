@@ -44,7 +44,7 @@ final class Stats
         $acc = (int) ($offers['accepted']['n'] ?? 0);
         $rej = (int) ($offers['rejected']['n'] ?? 0);
         $contracts = Contracts::active();
-        $yearly = $wpdb->get_row('SELECT COUNT(*) n, COALESCE(SUM(price*12/months),0) v FROM ' . Install::services() . " WHERE status='active'", ARRAY_A);
+        $yearly = $wpdb->get_row('SELECT COUNT(*) n, COALESCE(SUM(price*qty*12/months),0) v FROM ' . Install::services() . " WHERE status='active'", ARRAY_A);
         $work = $wpdb->get_row("SELECT COUNT(*) n, COALESCE(SUM(spent),0) m FROM $t WHERE status='done' AND done_at $between", ARRAY_A);
         // Past payments make the years; the last eight at most.
         $years = $wpdb->get_results("SELECT YEAR(paid_on) y, SUM(amount) s FROM $r GROUP BY 1 ORDER BY 1 DESC LIMIT 8", ARRAY_A);
@@ -54,8 +54,8 @@ final class Stats
             $next[Contracts::shift($m, $i)] = 0.0;
         }
         $counts = array_fill_keys(array_keys($next), 0);
-        foreach ($wpdb->get_results($wpdb->prepare("SELECT DATE_FORMAT(expiry_date,'%%Y-%%m') m, price FROM " . Install::services() . " WHERE status='active' AND expiry_date BETWEEN %s AND %s", key($next) . '-01', array_key_last($next) . '-31'), ARRAY_A) as $x) {
-            $next[$x['m']] += Services::gross((float) $x['price']);
+        foreach ($wpdb->get_results($wpdb->prepare("SELECT DATE_FORMAT(expiry_date,'%%Y-%%m') m, price, qty FROM " . Install::services() . " WHERE status='active' AND expiry_date BETWEEN %s AND %s", key($next) . '-01', array_key_last($next) . '-31'), ARRAY_A) as $x) {
+            $next[$x['m']] += Services::total($x);
             $counts[$x['m']]++;
         }
         $hours = [];

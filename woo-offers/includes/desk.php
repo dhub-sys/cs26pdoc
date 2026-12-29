@@ -8,6 +8,7 @@ final class Desk
 {
     /** Pages that belong together: view of the menu entry => tabs. */
     const TABS = [
+        'clients' => ['clients' => 'Πελάτες', 'mails' => 'Email'],
         'calendar' => ['calendar' => 'Ημερολόγιο', 'tasks' => 'Εργασίες'],
         'renewals' => ['renewals' => 'Ανανεώσεις', 'catalog' => 'Κατάλογος υπηρεσιών'],
         'offers' => ['offers' => 'Προσφορές', 'packages' => 'Πακέτα', 'contracts' => 'Συντήρηση', 'plans' => 'Πλάνα', 'estimates' => 'Αιτήματα'],
@@ -56,6 +57,11 @@ final class Desk
                     App::json(['error' => 'Τον κάδο τον διαχειρίζονται οι διαχειριστές.'], 403);
                 }
                 $action === 'trash_restore' ? Trash::restore($id) : Trash::purge($id);
+                break;
+            case 'mail_get':
+                App::json(Mails::show($id));
+            case 'mail_again':
+                Mails::again($id, Mailer::addresses($in['to'] ?? ''));
                 break;
             case 'item_save':
                 Services::save_item($in);
@@ -142,13 +148,16 @@ final class Desk
             case 'clients':
                 $f = ['q' => $param('q'), 'status' => $param('status'), 'page' => (int) $param('p')];
                 return ['filter' => $f, 'list' => Clients::query($f)];
+            case 'mails':
+                $f = ['q' => $param('q'), 'kind' => $param('kind'), 'status' => $param('status'), 'page' => (int) $param('p')];
+                return ['filter' => $f, 'list' => Mails::query($f)];
             case 'client':
                 $id = (int) $param('id');
                 $c = $id ? Clients::find($id) : Clients::blank();
                 if (!$c) {
                     $go(['v' => 'clients']);
                 }
-                return ['client' => $c, 'docs' => $id ? Clients::docs($id) : [], 'services' => $id ? Services::query(['client' => $id]) : [], 'payments' => $id ? Services::payments($id) : [], 'catalog' => Services::catalog(),
+                return ['client' => $c, 'list' => $id ? Mails::query(['client' => $id]) : [], 'docs' => $id ? Clients::docs($id) : [], 'services' => $id ? Services::query(['client' => $id]) : [], 'payments' => $id ? Services::payments($id) : [], 'catalog' => Services::catalog(),
                     'tasks' => $id ? Tasks::condense(Tasks::query(['client' => $id, 'open' => 1])) : [], 'done' => $id ? Archive::query(['client' => $id, 'status' => 'closed']) : []];
             case 'renewals':
                 $w = $param('w');

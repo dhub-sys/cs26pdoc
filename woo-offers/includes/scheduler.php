@@ -42,6 +42,7 @@ final class Scheduler
     {
         Trash::clean();
         Log::clean();
+        Mails::clean();
     }
 
     private static function tasks(): void { Tasks::remind(); }

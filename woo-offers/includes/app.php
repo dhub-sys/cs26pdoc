@@ -280,7 +280,7 @@ final class App
                     if (!$p) {
                         throw new \RuntimeException('Το πακέτο δεν βρέθηκε.');
                     }
-                    self::mail_pdf($in, 'Πακέτο ' . $p['number'], 'Paketo-' . (trim(preg_replace('/[^A-Za-z0-9._-]+/', '-', $p['number']), '-') ?: $p['id']), static fn() => PackagePdf::report($p));
+                    self::mail_pdf($in, 'Πακέτο ' . $p['number'], 'Paketo-' . (trim(preg_replace('/[^A-Za-z0-9._-]+/', '-', $p['number']), '-') ?: $p['id']), static fn() => PackagePdf::report($p), 'package');
                     Packages::mark_sent($p['id']);
                     self::json(['ok' => true]);
                 case 'estimate_save':
@@ -290,7 +290,7 @@ final class App
                     self::json(['url' => self::url(['v' => 'estimates'])]);
                 case 'estimate_send':
                     $e = Estimates::ready(Estimates::find(absint($in['id'] ?? 0)));
-                    self::mail_pdf($in, 'Εκτίμηση ' . $e['number'], 'Ektimisi-' . (trim(preg_replace('/[^A-Za-z0-9._-]+/', '-', $e['number']), '-') ?: $e['id']), static fn() => EstimatePdf::report($e));
+                    self::mail_pdf($in, 'Εκτίμηση ' . $e['number'], 'Ektimisi-' . (trim(preg_replace('/[^A-Za-z0-9._-]+/', '-', $e['number']), '-') ?: $e['id']), static fn() => EstimatePdf::report($e), 'estimate');
                     Estimates::mark_sent($e['id']);
                     self::json(['ok' => true]);
                 case 'contract_save':
@@ -318,7 +318,7 @@ final class App
                     if (!Contracts::summary(Contracts::works($c['id'], $m))['count']) {
                         throw new \RuntimeException('Δεν υπάρχουν ολοκληρωμένες εργασίες σε αυτόν τον μήνα.');
                     }
-                    self::mail_pdf($in, 'Αναφορά συντήρησης ' . Contracts::month_name($m), 'Syntirisi-' . $m, static fn() => ContractPdf::report($c, $m));
+                    self::mail_pdf($in, 'Αναφορά συντήρησης ' . Contracts::month_name($m), 'Syntirisi-' . $m, static fn() => ContractPdf::report($c, $m), 'contract');
                     Contracts::mark_sent($c['id'], $m);
                     self::json(['ok' => true, 'sent' => 'Στάλθηκε ' . wp_date('d/m/Y')]);
                 case 'entry_save':
@@ -326,6 +326,7 @@ final class App
                 case 'entry_delete':
                     self::work(Packages::delete_entry(absint($in['package'] ?? 0), absint($in['id'] ?? 0)));
                 case 'cover':
+                case 'renew_preview':
                 case 'settings':
                 case 'upload':
                 case 'remove_logo':
@@ -335,6 +336,10 @@ final class App
                     if ($action === 'cover') {
                         Settings::preview($in);
                         self::output(Pdf::sample_cover(), 'cover.pdf', false);
+                    }
+                    if ($action === 'renew_preview') {
+                        Settings::preview($in);
+                        self::json(Services::sample((string) (is_string($in['state'] ?? null) ? $in['state'] : '')));
                     }
                     if ($action === 'settings') {
                         self::save_settings($in);
@@ -386,16 +391,16 @@ final class App
         if (!$o) {
             throw new \RuntimeException('Η προσφορά δεν βρέθηκε.');
         }
-        self::mail_pdf($in, 'Προσφορά ' . $o['number'], 'Prosfora-' . (preg_replace('/[^A-Za-z0-9._-]+/', '-', $o['number']) ?: $o['id']), static fn() => Pdf::render($o));
+        self::mail_pdf($in, 'Προσφορά ' . $o['number'], 'Prosfora-' . (preg_replace('/[^A-Za-z0-9._-]+/', '-', $o['number']) ?: $o['id']), static fn() => Pdf::render($o), 'offer');
         Offer::mark_sent($o['id']);
         self::json(['ok' => true]);
     }
 
     /** Sends a message with the document that $make returns as its attachment. */
-    private static function mail_pdf(array $in, string $subject, string $name, callable $make): void
+    private static function mail_pdf(array $in, string $subject, string $name, callable $make, string $kind): void
     {
         $to = Mailer::addresses($in['to'] ?? '');
-        Mailer::send($to, sanitize_text_field((string) ($in['subject'] ?? '')) ?: $subject, sanitize_textarea_field((string) ($in['body'] ?? '')), ['files' => [$name . '.pdf' => $make()]]);
+        Mailer::send($to, sanitize_text_field((string) ($in['subject'] ?? '')) ?: $subject, sanitize_textarea_field((string) ($in['body'] ?? '')), ['files' => [$name . '.pdf' => $make()], 'about' => ['kind' => $kind, 'doc' => absint($in['id'] ?? 0)]]);
     }
 
     /** The figures and the work list of a package, after a change. */

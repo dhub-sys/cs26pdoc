@@ -24,7 +24,7 @@ if (is_dir($cache)) {
     }
     @rmdir($cache);
 }
-foreach (['', '_auth', '_plans', '_packages', '_entries', '_estimates', '_contracts', '_works', '_reports', '_clients', '_catalog', '_services', '_renewals', '_reminders', '_tasks', '_assignees', '_comments', '_notes', '_log', '_trash'] as $t) {
+foreach (['', '_auth', '_plans', '_packages', '_entries', '_estimates', '_contracts', '_works', '_reports', '_clients', '_catalog', '_services', '_renewals', '_reminders', '_tasks', '_assignees', '_comments', '_notes', '_log', '_mails', '_trash'] as $t) {
     $wpdb->query("DROP TABLE IF EXISTS {$wpdb->prefix}woo_offers$t");
 }
 foreach (['settings', 'access', 'ips', 'signature', 'counters', 'digest', 'ran'] as $o) {

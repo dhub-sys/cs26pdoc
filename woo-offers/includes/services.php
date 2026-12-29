@@ -22,7 +22,13 @@ final class Services
 
     public static function gross(float $net): float { return round($net * (1 + Settings::get('vat_rate') / 100), 2); }
 
-    public static function title(array $s): string { return $s['label'] !== '' ? $s['name'] . ' · ' . $s['label'] : $s['name']; }
+    /** Price of all the pieces, net and for one period. */
+    public static function net(array $s): float { return round((float) $s['price'] * max(1, (int) ($s['qty'] ?? 1)), 2); }
+
+    /** The same with VAT. */
+    public static function total(array $s): float { return self::gross(self::net($s)); }
+
+    public static function title(array $s): string { return $s['name'] . ((int) ($s['qty'] ?? 1) > 1 ? ' × ' . (int) $s['qty'] : '') . ($s['label'] !== '' ? ' · ' . $s['label'] : ''); }
 
     /** The same day some months later, or the last one of a shorter month. $day is the day to aim for. */
     public static function shift(string $date, int $months, int $day = 0): string
@@ -60,7 +66,7 @@ final class Services
     {
         global $wpdb;
         $row = ['name' => Plans::text($in['name'] ?? ''), 'description' => Plans::long($in['description'] ?? ''), 'price' => Plans::amount($in['price'] ?? 0), 'months' => (int) Offer::clamp($in['months'] ?? 12, 1, 120),
-            'remind' => implode(', ', self::days($in['remind'] ?? '')), 'active' => empty($in['active']) ? 0 : 1];
+            'remind' => implode(', ', self::days($in['remind'] ?? '')), 'expired_text' => mb_substr(Plans::long($in['expired_text'] ?? ''), 0, 1000), 'active' => empty($in['active']) ? 0 : 1];
         if ($row['name'] === '') {
             throw new \RuntimeException('Συμπληρώστε το όνομα της υπηρεσίας.');
         }
@@ -83,7 +89,7 @@ final class Services
 
     private static function row(array $r): array
     {
-        return ['id' => (int) $r['id'], 'client_id' => (int) $r['client_id'], 'catalog_id' => (int) $r['catalog_id'], 'price' => (float) $r['price'], 'months' => (int) $r['months'], 'auto_remind' => (int) $r['auto_remind'], 'start_date' => (string) $r['start_date']] + $r;
+        return ['id' => (int) $r['id'], 'client_id' => (int) $r['client_id'], 'catalog_id' => (int) $r['catalog_id'], 'price' => (float) $r['price'], 'qty' => (int) $r['qty'], 'months' => (int) $r['months'], 'auto_remind' => (int) $r['auto_remind'], 'start_date' => (string) $r['start_date']] + $r;
     }
 
     /** Filters: client, status, from / to of the expiry, q, id. */
@@ -123,7 +129,7 @@ final class Services
         $old = $id ? self::find($id) : null;
         $client = Clients::find(absint($in['client_id'] ?? 0));
         $row = ['client_id' => $client && ($client['name'] === Plans::text($in['client'] ?? '') || ($in['client'] ?? '') === '') ? $client['id'] : Clients::match(['name' => $in['client'] ?? '']),
-            'catalog_id' => absint($in['catalog_id'] ?? 0), 'name' => Plans::text($in['name'] ?? ''), 'label' => Plans::text($in['label'] ?? ''), 'price' => Plans::amount($in['price'] ?? 0), 'months' => (int) Offer::clamp($in['months'] ?? 12, 1, 120),
+            'catalog_id' => absint($in['catalog_id'] ?? 0), 'name' => Plans::text($in['name'] ?? ''), 'label' => Plans::text($in['label'] ?? ''), 'price' => Plans::amount($in['price'] ?? 0), 'qty' => (int) Offer::clamp($in['qty'] ?? $old['qty'] ?? 1, 1, 100000), 'months' => (int) Offer::clamp($in['months'] ?? 12, 1, 120),
             'start_date' => Packages::date($in['start_date'] ?? '') ?: null, 'expiry_date' => Packages::date($in['expiry_date'] ?? ''), 'remind' => implode(', ', self::days($in['remind'] ?? '')), 'auto_remind' => empty($in['auto_remind']) ? 0 : 1,
             'status' => is_string($in['status'] ?? null) && isset(self::STATUSES[$in['status']]) ? $in['status'] : 'active', 'notes' => Plans::long($in['notes'] ?? ''), 'updated_at' => current_time('mysql')];
         if (!$row['client_id'] || $row['name'] === '' || $row['expiry_date'] === '') {
@@ -171,7 +177,7 @@ final class Services
             throw new \RuntimeException('Η υπηρεσία άλλαξε στο μεταξύ. Ανανέωσε τη σελίδα και έλεγξε τη λήξη της.');
         }
         $free = !empty($in['free']);
-        $ok = $wpdb->insert(Install::renewals(), ['service_id' => $s['id'], 'client_id' => $s['client_id'], 'name' => $s['name'], 'old_expiry' => $s['expiry_date'], 'old_status' => $s['status'], 'new_expiry' => $new, 'paid_on' => $on,
+        $ok = $wpdb->insert(Install::renewals(), ['service_id' => $s['id'], 'client_id' => $s['client_id'], 'name' => $s['name'], 'qty' => $s['qty'], 'old_expiry' => $s['expiry_date'], 'old_status' => $s['status'], 'new_expiry' => $new, 'paid_on' => $on,
             'amount' => $free ? 0 : Plans::amount($in['amount'] ?? 0), 'free' => (int) $free, 'note' => Plans::text($in['note'] ?? '', 500), 'created_by' => get_current_user_id(), 'created_at' => current_time('mysql')]);
         if (!$ok) {
             $wpdb->update(Install::services(), ['expiry_date' => $s['expiry_date'], 'status' => $s['status']], ['id' => $s['id']]);
@@ -223,36 +229,79 @@ final class Services
         $today = wp_date('Y-m-d');
         $p = $wpdb->get_row($wpdb->prepare('SELECT COUNT(*) n, COALESCE(SUM(amount),0) sum FROM ' . Install::renewals() . ' WHERE free=0 AND old_expiry BETWEEN %s AND %s', $from, $to), ARRAY_A);
         $out = ['paid' => ['n' => (int) $p['n'], 'sum' => (float) $p['sum']], 'due' => ['n' => 0, 'sum' => 0.0], 'over' => ['n' => 0, 'sum' => 0.0]];
-        foreach ($wpdb->get_results($wpdb->prepare('SELECT price, expiry_date FROM ' . Install::services() . " WHERE status='active' AND expiry_date BETWEEN %s AND %s", $late ? '1970-01-01' : $from, $to), ARRAY_A) as $r) {
+        foreach ($wpdb->get_results($wpdb->prepare('SELECT price, qty, expiry_date FROM ' . Install::services() . " WHERE status='active' AND expiry_date BETWEEN %s AND %s", $late ? '1970-01-01' : $from, $to), ARRAY_A) as $r) {
             $k = $r['expiry_date'] < $today ? 'over' : 'due';
             $out[$k]['n']++;
-            $out[$k]['sum'] += self::gross((float) $r['price']);
+            $out[$k]['sum'] += self::total($r);
         }
         return $out;
     }
 
     // ---- Reminders ----
 
-    /** Subject and text of a reminder; the table of the services and the banks follow the text. */
+    const STATES = ['before' => 'Πριν από τη λήξη', 'today' => 'Την ημέρα της λήξης', 'after' => 'Μετά τη λήξη'];
+
+    /** Where a service stands today; the texts of the reminders follow it. */
+    public static function state(array $s): string
+    {
+        $d = self::left($s['expiry_date']);
+        return $d < 0 ? 'after' : ($d === 0 ? 'today' : 'before');
+    }
+
+    /** "λήγει σήμερα", "έχει λήξει από τις …": as written in the settings. */
+    private static function phrase(array $s): string
+    {
+        $state = self::state($s);
+        $d = abs(self::left($s['expiry_date']));
+        return strtr(Settings::get('renew_phrase' . ($state === 'before' ? '' : '_' . $state)), ['{date}' => Offer::dmy($s['expiry_date']), '{days}' => $d . ($d === 1 ? ' ημέρα' : ' ημέρες')]);
+    }
+
+    /** Subject and text of a reminder; the table of the services and the banks follow the text. The most urgent service chooses the message. */
     public static function message(array $services): array
     {
-        $vars = ['{customer}' => $services[0]['contact'] ?: $services[0]['client'], '{company}' => Settings::get('company'), '{services}' => implode(', ', array_map([self::class, 'title'], $services)), '{date}' => Offer::dmy($services[0]['expiry_date'])];
-        return [strtr(Settings::get('renew_subject'), $vars), strtr(Settings::get('renew_body'), $vars)];
+        global $wpdb;
+        $states = array_map([self::class, 'state'], $services);
+        $state = in_array('after', $states, true) ? 'after' : (in_array('today', $states, true) ? 'today' : 'before');
+        $urgent = array_values(array_filter($services, static fn($s) => self::state($s) === $state));
+        $names = static fn(array $list): string => implode(', ', array_map([self::class, 'title'], $list));
+        $own = array_column($wpdb->get_results('SELECT id, expired_text FROM ' . Install::catalog() . " WHERE expired_text<>''", ARRAY_A), 'expired_text', 'id');
+        $expired = $state === 'after' ? array_unique(array_map(static fn($s) => $own[$s['catalog_id']] ?? Settings::get('renew_expired'), $urgent)) : [];
+        $vars = ['{customer}' => $services[0]['contact'] ?: $services[0]['client'], '{company}' => Settings::get('company'), '{date}' => Offer::dmy($urgent[0]['expiry_date'])];
+        $k = $state === 'before' ? '' : '_' . $state;
+        $text = strtr(Settings::get('renew_body' . $k), $vars + ['{services}' => $names($services), '{status}' => implode("\n", array_map(static fn($s) => '• ' . self::title($s) . ': ' . self::phrase($s), $services)), '{expired}' => implode("\n\n", $expired)]);
+        return [strtr(Settings::get('renew_subject' . $k), $vars + ['{services}' => $names($urgent)]), trim(preg_replace("/\n{3,}/", "\n\n", str_replace("\r", '', $text)))];
+    }
+
+    /** A made-up message for the settings, with their unsaved texts. */
+    public static function sample(string $state): array
+    {
+        $day = self::plus(['today' => 0, 'after' => -2][$state] ?? 7);
+        $s = ['client' => 'Παράδειγμα ΑΕ', 'contact' => 'Μαρία Παπαδοπούλου', 'catalog_id' => 0, 'expiry_date' => $day, 'months' => 12];
+        $list = [$s + ['name' => 'Antivirus Software License', 'label' => '', 'price' => 25.0, 'qty' => 5], $s + ['name' => 'MS Office License', 'label' => 'λογιστήριο', 'price' => 120.0, 'qty' => 1]];
+        [$subject, $text] = self::message($list);
+        return ['subject' => $subject, 'html' => Mailer::body($text, self::html($list)), 'facts' => ['Προς' => 'πελάτης (παράδειγμα)', 'Κρυφό αντίγραφο' => Settings::get('mail_bcc') ?: 'κανένα']];
     }
 
     private static function html(array $services): string
     {
         $td = 'padding:9px 12px;border-bottom:1px solid #e4e9f1;text-align:';
-        $h = '<table cellspacing="0" style="border-collapse:collapse;width:100%;max-width:640px;margin-top:22px;font-size:14px"><tr style="background:#f3f5f9"><th style="' . $td . 'left">Υπηρεσία</th><th style="' . $td . 'left">Λήξη</th><th style="' . $td . 'right">Με ΦΠΑ</th></tr>';
+        // Quantity and price of one piece only where there is something to multiply.
+        $many = (bool) array_filter($services, static fn($s) => $s['qty'] > 1);
+        $h = '<table cellspacing="0" style="border-collapse:collapse;width:100%;max-width:640px;margin-top:22px;font-size:14px"><tr style="background:#f3f5f9"><th style="' . $td . 'left">Υπηρεσία</th><th style="' . $td . 'left">Λήξη</th>'
+            . ($many ? '<th style="' . $td . 'right">Ποσότητα</th><th style="' . $td . 'right">Τιμή μονάδας</th>' : '') . '<th style="' . $td . 'right">Με ΦΠΑ</th></tr>';
         $sum = 0;
         foreach ($services as $s) {
-            $sum += $g = self::gross($s['price']);
-            $h .= '<tr><td style="' . $td . 'left">' . esc_html(self::title($s)) . '</td><td style="' . $td . 'left;white-space:nowrap">' . Offer::dmy($s['expiry_date']) . '</td><td style="' . $td . 'right;white-space:nowrap">' . esc_html(Offer::money($g)) . '</td></tr>';
+            $sum += $g = self::total($s);
+            $state = self::state($s);
+            $h .= '<tr><td style="' . $td . 'left">' . esc_html(self::title(['qty' => 1] + $s)) . '</td><td style="' . $td . 'left;white-space:nowrap">' . Offer::dmy($s['expiry_date'])
+                . ($state === 'before' ? '' : '<br><span style="color:#b42318;font-size:12px">' . ($state === 'today' ? 'λήγει σήμερα' : 'έχει λήξει') . '</span>') . '</td>'
+                . ($many ? '<td style="' . $td . 'right">' . (int) $s['qty'] . '</td><td style="' . $td . 'right;white-space:nowrap">' . esc_html(Offer::money($s['price'])) . '</td>' : '')
+                . '<td style="' . $td . 'right;white-space:nowrap">' . esc_html(Offer::money($g)) . '</td></tr>';
         }
         if (count($services) > 1) {
-            $h .= '<tr><td colspan="2" style="' . $td . 'left"><b>Σύνολο</b></td><td style="' . $td . 'right;white-space:nowrap"><b>' . esc_html(Offer::money($sum)) . '</b></td></tr>';
+            $h .= '<tr><td colspan="' . ($many ? 4 : 2) . '" style="' . $td . 'left"><b>Σύνολο</b></td><td style="' . $td . 'right;white-space:nowrap"><b>' . esc_html(Offer::money($sum)) . '</b></td></tr>';
         }
-        $h .= '</table>';
+        $h .= '</table>' . ($many ? '<p style="margin:6px 0 0;font-size:12px;color:#5d6b82">Οι τιμές μονάδας είναι χωρίς ΦΠΑ.</p>' : '');
         if ($banks = Settings::get('banks')) {
             $h .= '<p style="margin:22px 0 6px"><b>Τραπεζικοί λογαριασμοί</b></p>';
             foreach ($banks as $b) {
@@ -266,7 +315,7 @@ final class Services
     public static function remind(array $services, array $to, string $subject, string $text, array $offsets = []): void
     {
         global $wpdb;
-        Mailer::send($to, $subject, $text, ['html' => self::html($services)]);
+        Mailer::send($to, $subject, $text, ['html' => self::html($services), 'about' => ['kind' => 'renewal', 'client' => $services[0]['client_id']]]);
         foreach ($services as $s) {
             $wpdb->query($wpdb->prepare('INSERT INTO ' . Install::reminders() . ' (service_id, expiry_date, offset_days, email, sent_at) VALUES (%d,%s,%d,%s,%s) ON DUPLICATE KEY UPDATE sent_at=VALUES(sent_at), email=VALUES(email)', $s['id'], $s['expiry_date'], $offsets[$s['id']] ?? self::left($s['expiry_date']), mb_substr(implode(', ', $to), 0, 191), current_time('mysql')));
         }

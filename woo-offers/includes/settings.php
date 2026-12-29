@@ -21,13 +21,19 @@ final class Settings
             'vat_rate' => 24, 'price_mode' => 'auto', 'offer_incl' => 1,
             'pull_short' => 1, 'pull_attributes' => 1, 'pull_long' => 0,
             'number_format' => '{year}-{num}', 'number_pad' => 3, 'valid_days' => 30,
-            'cover' => 1, 'cover_style' => 'slant', 'mail_from' => '', 'mail_from_name' => '', 'mail_limit' => 60, 'show_images' => 1, 'show_sku' => 1, 'show_desc' => 1, 'show_links' => 0, 'show_banks' => 1,
+            'cover' => 1, 'cover_style' => 'slant', 'mail_from' => '', 'mail_from_name' => '', 'mail_limit' => 60, 'mail_bcc' => '', 'show_images' => 1, 'show_sku' => 1, 'show_desc' => 1, 'show_links' => 0, 'show_banks' => 1,
             'sum_brk' => 0, 'sum_gap' => 7, 'banks_brk' => 0, 'banks_gap' => 7,
             'spec_cols' => 2, 'spec_style' => 'divider', 'spec_size' => 'small',
             'doc_title' => 'Οικονομική προσφορά', 'intro' => '', 'footer' => '',
             'payment' => '', 'terms' => '<p>Η προσφορά ισχύει έως την ημερομηνία που αναγράφεται και για τις ποσότητες που περιλαμβάνει.</p>',
-            'renew_auto' => 0, 'renew_days' => '30, 15, 7, 1', 'renew_hour' => 9, 'renew_subject' => 'Ανανέωση υπηρεσιών – {company}',
-            'renew_body' => "Αγαπητέ/ή {customer},\n\nσας υπενθυμίζουμε την ανανέωση των παρακάτω υπηρεσιών σας.\n\nΑν έχετε ήδη εξοφλήσει, παρακαλούμε αγνοήστε αυτό το μήνυμα.\n\n{company}",
+            'renew_auto' => 0, 'renew_days' => '30, 15, 7, 1, 0, -2', 'renew_hour' => 9, 'renew_subject' => 'Ανανέωση υπηρεσιών – {company}',
+            'renew_body' => "Αγαπητέ/ή {customer},\n\nσας υπενθυμίζουμε την ανανέωση των υπηρεσιών σας:\n\n{status}\n\nΑν έχετε ήδη εξοφλήσει, παρακαλούμε αγνοήστε αυτό το μήνυμα.\n\n{company}",
+            'renew_phrase' => 'λήγει σε {days}, στις {date}',
+            'renew_subject_today' => 'Λήγει σήμερα: {services} – {company}', 'renew_phrase_today' => 'λήγει σήμερα, {date}',
+            'renew_body_today' => "Αγαπητέ/ή {customer},\n\nσας ενημερώνουμε για τη λήξη των υπηρεσιών σας:\n\n{status}\n\nΓια να συνεχίσετε χωρίς διακοπή, παρακαλούμε προχωρήστε σήμερα στην ανανέωση.\n\nΑν έχετε ήδη εξοφλήσει, παρακαλούμε αγνοήστε αυτό το μήνυμα.\n\n{company}",
+            'renew_subject_after' => 'Έχει λήξει: {services} – {company}', 'renew_phrase_after' => 'έχει λήξει από τις {date}',
+            'renew_body_after' => "Αγαπητέ/ή {customer},\n\nσας ενημερώνουμε για τη λήξη των υπηρεσιών σας:\n\n{status}\n\n{expired}\n\nΑν έχετε ήδη πραγματοποιήσει την πληρωμή, παρακαλούμε επικοινωνήστε μαζί μας.\n\n{company}",
+            'renew_expired' => 'Χωρίς ανανέωση, το λογισμικό σταματά να λαμβάνει ενημερώσεις και υποστήριξη και μπορεί να πάψει να λειτουργεί.',
             'task_mail' => 1, 'task_digest' => 0, 'digest_hour' => 8,
             'est_title' => 'Εκτίμηση κόστους', 'est_min_cost' => 0, 'est_min_minutes' => 15, 'est_rate' => 0, 'est_step_minutes' => 15,
             'est_on_min_cost' => 0, 'est_on_min_minutes' => 60, 'est_on_rate' => 0, 'est_on_step_minutes' => 30, 'est_travel' => 0,
@@ -55,6 +61,16 @@ final class Settings
 
     public static function save(array $in): void { self::store(self::sanitize($in)); }
 
+    /** The one text of versions before 2.5: when nobody changed it, the new one takes its place. */
+    public static function renew_texts(): void
+    {
+        $s = (array) get_option('woo_offers_settings', []);
+        if (str_replace("\r", '', trim((string) ($s['renew_body'] ?? ''))) === "Αγαπητέ/ή {customer},\n\nσας υπενθυμίζουμε την ανανέωση των παρακάτω υπηρεσιών σας.\n\nΑν έχετε ήδη εξοφλήσει, παρακαλούμε αγνοήστε αυτό το μήνυμα.\n\n{company}") {
+            unset($s['renew_body']);
+            self::store($s);
+        }
+    }
+
     /** Uses unsaved settings for the rest of this request. */
     public static function preview(array $in): void { self::$cache = self::sanitize($in); }
 
@@ -73,6 +89,19 @@ final class Settings
         $s['mail_from'] = sanitize_email($from);
         $s['mail_limit'] = (int) Offer::clamp($in['mail_limit'] ?? $s['mail_limit'], 0, 5000);
         $s['mail_from_name'] = self::plain_name($text('mail_from_name'));
+        if (isset($in['mail_bcc'])) {
+            $bcc = array_values(array_unique(array_filter(array_map('trim', explode(',', (string) $in['mail_bcc'])), 'strlen')));
+            if (count($bcc) > 3 || count(array_filter($bcc, 'is_email')) !== count($bcc)) {
+                throw new \RuntimeException('Το email για το κρυφό αντίγραφο δεν είναι έγκυρο. Γράψε έως 3, χωρισμένα με κόμμα.');
+            }
+            $s['mail_bcc'] = implode(', ', $bcc);
+        }
+        // Texts of the reminders: an empty one goes back to the text of the plugin.
+        foreach (['renew_phrase', 'renew_subject_today', 'renew_phrase_today', 'renew_body_today', 'renew_subject_after', 'renew_phrase_after', 'renew_body_after', 'renew_expired'] as $k) {
+            if (isset($in[$k])) {
+                $s[$k] = trim(strpos($k, 'body') ? sanitize_textarea_field((string) $in[$k]) : $text($k)) ?: self::defaults()[$k];
+            }
+        }
         $s['renew_days'] = implode(', ', Services::days($in['renew_days'] ?? ''));
         foreach (['renew_hour', 'digest_hour'] as $k) {
             $s[$k] = (int) Offer::clamp($in[$k] ?? 9, 0, 23);
@@ -89,6 +118,9 @@ final class Settings
         $s['cover_style'] = isset(Cover::STYLES[$in['cover_style'] ?? '']) ? $in['cover_style'] : 'slant';
         foreach (['address', 'mail_body', 'est_terms', 'renew_body'] as $k) {
             $s[$k] = sanitize_textarea_field((string) ($in[$k] ?? ''));
+        }
+        foreach (['renew_subject', 'renew_body'] as $k) {
+            $s[$k] = $s[$k] !== '' ? $s[$k] : self::defaults()[$k];
         }
         foreach (['intro', 'payment', 'terms'] as $k) {
             $s[$k] = Offer::clean_html((string) ($in[$k] ?? ''));

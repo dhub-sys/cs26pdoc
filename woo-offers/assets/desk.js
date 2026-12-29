@@ -227,10 +227,10 @@
   // ---- Services and renewals ------------------------------------------------------------------
   if (WO.svc) (function () {
     var S = WO.svc, edit = $('#wo-service'), ef = $('form', edit), E = ef.elements, pay = $('#wo-pay'), pf = $('form', pay), rem = $('#wo-remind'), rf = $('form', rem), gross = function (n) { return H.round(n * (1 + S.vat / 100)); };
-    var sum = function () { $('#wo-svc-gross').textContent = E.price.value ? money(gross(num(E.price.value))) + ' με ΦΠΑ' : ''; };
+    var sum = function () { $('#wo-svc-gross').textContent = E.price.value ? (+E.qty.value > 1 ? +E.qty.value + ' × ' + money(num(E.price.value)) + ' = ' + money(H.round(+E.qty.value * num(E.price.value))) + ' προ ΦΠΑ · ' : '') + money(gross(H.round((+E.qty.value || 1) * num(E.price.value)))) + ' με ΦΠΑ' : ''; };
     var shift = function (d, n) { var y = +d.slice(0, 4), m = +d.slice(5, 7) - 1 + n, last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(); return iso(Date.UTC(y, m, Math.min(last, +d.slice(8)))); };
-    var openEdit = function (s) { ef.reset(); set(ef, s || { id: '', client_id: S.client ? S.client.id : 0, client: S.client ? S.client.name : '', catalog_id: 0, months: 12, auto_remind: 1, status: 'active', start_date: WO.today, expiry_date: shift(WO.today, 12) }); E.client.closest('label').hidden = !!S.client; $('[data-svc=delete]', ef).hidden = !s; sum(); edit.showModal(); (s || !S.client ? E.client : E.catalog_id).focus(); };
-    E.price.addEventListener('input', sum);
+    var openEdit = function (s) { ef.reset(); set(ef, s || { id: '', client_id: S.client ? S.client.id : 0, client: S.client ? S.client.name : '', catalog_id: 0, qty: 1, months: 12, auto_remind: 1, status: 'active', start_date: WO.today, expiry_date: shift(WO.today, 12) }); E.client.closest('label').hidden = !!S.client; $('[data-svc=delete]', ef).hidden = !s; sum(); edit.showModal(); (s || !S.client ? E.client : E.catalog_id).focus(); };
+    E.price.addEventListener('input', sum); E.qty.addEventListener('input', sum);
     E.catalog_id.addEventListener('change', function () { var k = S.catalog.filter(function (x) { return x.id === +E.catalog_id.value; })[0]; if (!k) return; E.name.value = k.name; E.price.value = k.price; E.months.value = k.months; if (E.start_date.value && !E.id.value) E.expiry_date.value = shift(E.start_date.value, k.months); sum(); });
     [E.start_date, E.months].forEach(function (f) { f.addEventListener('change', function () { if (!E.id.value && E.start_date.value && +E.months.value) E.expiry_date.value = shift(E.start_date.value, +E.months.value); }); });
     ef.addEventListener('submit', function (e) { e.preventDefault(); busy(e.submitter, api('service_save', collect(ef))).then(reload).catch(fail); });
@@ -242,11 +242,11 @@
     var act = {
       new: function () { openEdit(null); }, edit: function (b, s) { openEdit(s); },
       delete: function (b) { if (confirm('Να διαγραφεί η υπηρεσία; Μένει 90 ημέρες στον κάδο.')) busy(b, api('service_delete', { id: +E.id.value })).then(reload).catch(fail); },
-      pay: function (b, s) { pf.reset(); pf.elements.amount.disabled = false; $('.wo-lead', pay).textContent = s.client + ' · ' + s.name + (s.label ? ' · ' + s.label : '') + ' · λήξη ' + s.dmy; set(pf, { id: s.id, expiry: s.expiry_date, paid_on: WO.today, amount: s.gross, new_expiry: s.next }); pay.showModal(); },
+      pay: function (b, s) { pf.reset(); pf.elements.amount.disabled = false; $('.wo-lead', pay).textContent = s.client + ' · ' + s.name + (s.qty > 1 ? ' × ' + s.qty : '') + (s.label ? ' · ' + s.label : '') + ' · λήξη ' + s.dmy; set(pf, { id: s.id, expiry: s.expiry_date, paid_on: WO.today, amount: s.gross, new_expiry: s.next }); pay.showModal(); },
       remind: function (b, s) {
         // Other services of the customer can go in the same message; those that end within a month are already in.
         var rows = $$('[data-service]').map(function (r) { return JSON.parse(r.dataset.service); }).filter(function (x) { return x.client_id === s.client_id && x.status === 'active' || x.id === s.id; });
-        $('#wo-remind-list').innerHTML = rows.map(function (x) { return '<label class="wo-check"><input type="checkbox" value="' + x.id + '"' + (x.id === s.id || Math.abs(ms(x.expiry_date) - ms(s.expiry_date)) <= 30 * 864e5 ? ' checked' : '') + '><span>' + esc(x.name + (x.label ? ' · ' + x.label : '')) + '</span></label>'; }).join('');
+        $('#wo-remind-list').innerHTML = rows.map(function (x) { return '<label class="wo-check"><input type="checkbox" value="' + x.id + '"' + (x.id === s.id || Math.abs(ms(x.expiry_date) - ms(s.expiry_date)) <= 30 * 864e5 ? ' checked' : '') + '><span>' + esc(x.name + (x.qty > 1 ? ' × ' + x.qty : '') + (x.label ? ' · ' + x.label : '')) + '</span></label>'; }).join('');
         busy(b, message()).then(function () { rem.showModal(); }).catch(fail);
       }
     };
@@ -262,6 +262,22 @@
       f.reset(); set(f, k === 'edit' ? JSON.parse(b.closest('[data-row]').dataset.row) : { id: '', months: 12, active: 1 }); $('[data-item=delete]', f).hidden = k !== 'edit'; item.showModal(); f.elements.name.focus();
     });
     f.addEventListener('submit', function (e) { e.preventDefault(); busy(e.submitter, api('item_save', collect(f))).then(reload).catch(fail); });
+  })();
+
+  // ---- Sent messages ---------------------------------------------------------------------------
+  var mail = $('#wo-mail-view');
+  if (mail) (function () {
+    var again = $('form', mail), id = 0;
+    var show = function (r) {
+      id = r.id || 0; $('strong', mail).textContent = r.subject; $('iframe', mail).srcdoc = r.html;
+      $('dl', mail).innerHTML = Object.keys(r.facts).map(function (k) { return '<div><dt>' + esc(k) + '</dt><dd>' + esc(r.facts[k]) + '</dd></div>'; }).join('');
+      again.hidden = !r.again; again.elements.to.value = r.to || ''; mail.showModal();
+    };
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-mail]'); if (b) busy(b, api('mail_get', { id: +b.dataset.mail })).then(show).catch(fail);
+      b = e.target.closest('[data-renew]'); if (b) busy(b, api('renew_preview', Object.assign(collect($('#wo-settings')), { state: b.dataset.renew }))).then(show).catch(fail);
+    });
+    again.addEventListener('submit', function (e) { e.preventDefault(); if (confirm('Να σταλεί ξανά το μήνυμα στο ' + again.elements.to.value + ';')) busy(e.submitter, api('mail_again', { id: id, to: again.elements.to.value })).then(function () { reload('Στάλθηκε.'); }).catch(fail); });
   })();
 
   // ---- Customer card --------------------------------------------------------------------------
