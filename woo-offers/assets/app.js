@@ -432,6 +432,7 @@
     });
     setForm.addEventListener('input', touch); setForm.addEventListener('change', touch);
     var values = function () { var d = collect(setForm); d.banks = $$('.wo-bank', banks).map(function (b) { var o = {}; $$('[data-b]', b).forEach(function (i) { o[i.dataset.b] = i.value; }); return o; }); return d; };
+    WO.settings = values;
     if ($('#wo-ip-add')) $('#wo-ip-add').addEventListener('click', function (e) {
       var f = setForm.elements.ip_list, ip = e.target.dataset.ip;
       if (f.value.split('\n').some(function (l) { return l.replace(/#.*/, '').trim() === ip; })) { toast('Υπάρχει ήδη στη λίστα.'); return; }

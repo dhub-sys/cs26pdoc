@@ -279,34 +279,41 @@ final class Services
         $s = ['client' => 'Παράδειγμα ΑΕ', 'contact' => 'Μαρία Παπαδοπούλου', 'catalog_id' => 0, 'expiry_date' => $day, 'months' => 12];
         $list = [$s + ['name' => 'Antivirus Software License', 'label' => '', 'price' => 25.0, 'qty' => 5], $s + ['name' => 'MS Office License', 'label' => 'λογιστήριο', 'price' => 120.0, 'qty' => 1]];
         [$subject, $text] = self::message($list);
-        return ['subject' => $subject, 'html' => Mailer::body($text, self::html($list)), 'facts' => ['Προς' => 'πελάτης (παράδειγμα)', 'Κρυφό αντίγραφο' => Settings::get('mail_bcc') ?: 'κανένα']];
+        return ['subject' => $subject, 'html' => Mailer::body($text, self::html($list), self::band($list)), 'facts' => ['Προς' => 'πελάτης (παράδειγμα)', 'Κρυφό αντίγραφο' => Settings::get('mail_bcc') ?: 'κανένα']];
+    }
+
+    /** Strip under the logo of the email: what it is about, at a glance. */
+    private static function band(array $services): array
+    {
+        $states = array_map([self::class, 'state'], $services);
+        return in_array('after', $states, true) ? ['Έχει λήξει', '#b42318'] : (in_array('today', $states, true) ? ['Λήγει σήμερα', '#b54708'] : ['Υπενθύμιση ανανέωσης', Settings::get('accent')]);
     }
 
     private static function html(array $services): string
     {
-        $td = 'padding:9px 12px;border-bottom:1px solid #e4e9f1;text-align:';
-        // Quantity and price of one piece only where there is something to multiply.
-        $many = (bool) array_filter($services, static fn($s) => $s['qty'] > 1);
-        $h = '<table cellspacing="0" style="border-collapse:collapse;width:100%;max-width:640px;margin-top:22px;font-size:14px"><tr style="background:#f3f5f9"><th style="' . $td . 'left">Υπηρεσία</th><th style="' . $td . 'left">Λήξη</th>'
-            . ($many ? '<th style="' . $td . 'right">Ποσότητα</th><th style="' . $td . 'right">Τιμή μονάδας</th>' : '') . '<th style="' . $td . 'right">Με ΦΠΑ</th></tr>';
-        $sum = 0;
+        $td = Mailer::FONT . 'padding:9px 12px;border-top:1px solid #eef0f4;font-size:13px;line-height:19px;color:#1f2937;vertical-align:top;text-align:';
+        $small = '<br><span style="color:#667085;font-size:12px">';
+        $row = static fn(string $l, string $r, string $x = ''): string => '<tr><td style="' . $td . 'left;' . $x . '">' . $l . '</td><td style="' . $td . 'right;white-space:nowrap;' . $x . '">' . $r . '</td></tr>';
+        $rows = '';
+        $net = $gross = 0.0;
         foreach ($services as $s) {
-            $sum += $g = self::total($s);
+            $net += $n = self::net($s);
+            $gross += self::total($s);
             $state = self::state($s);
-            $h .= '<tr><td style="' . $td . 'left">' . esc_html(self::title(['qty' => 1] + $s)) . '</td><td style="' . $td . 'left;white-space:nowrap">' . Offer::dmy($s['expiry_date'])
-                . ($state === 'before' ? '' : '<br><span style="color:#b42318;font-size:12px">' . ($state === 'today' ? 'λήγει σήμερα' : 'έχει λήξει') . '</span>') . '</td>'
-                . ($many ? '<td style="' . $td . 'right">' . (int) $s['qty'] . '</td><td style="' . $td . 'right;white-space:nowrap">' . esc_html(Offer::money($s['price'])) . '</td>' : '')
-                . '<td style="' . $td . 'right;white-space:nowrap">' . esc_html(Offer::money($g)) . '</td></tr>';
+            $rows .= $row('<b>' . esc_html(self::title(['qty' => 1] + $s)) . '</b>' . ($s['qty'] > 1 ? $small . $s['qty'] . ' × ' . esc_html(Offer::money($s['price'])) . '</span>' : '')
+                . $small . 'λήξη ' . Offer::dmy($s['expiry_date']) . ' · ανανέωση ' . esc_html(self::period($s['months'])) . '</span>'
+                . ($state === 'before' ? '' : '<br><b style="font-size:12px;color:' . ($state === 'today' ? '#b54708">λήγει σήμερα' : '#b42318">έχει λήξει') . '</b>'), esc_html(Offer::money($n)));
         }
-        if (count($services) > 1) {
-            $h .= '<tr><td colspan="' . ($many ? 4 : 2) . '" style="' . $td . 'left"><b>Σύνολο</b></td><td style="' . $td . 'right;white-space:nowrap"><b>' . esc_html(Offer::money($sum)) . '</b></td></tr>';
-        }
-        $h .= '</table>' . ($many ? '<p style="margin:6px 0 0;font-size:12px;color:#5d6b82">Οι τιμές μονάδας είναι χωρίς ΦΠΑ.</p>' : '');
+        $grey = 'color:#475467;';
+        $sum = 'font-weight:bold;font-size:15px;background:' . Pdf::tint(Settings::get('accent'), .1) . ';';
+        $rows .= $row('Σύνολο προ ΦΠΑ', esc_html(Offer::money($net)), $grey) . $row('ΦΠΑ ' . esc_html(Offer::num((float) Settings::get('vat_rate'))) . '%', esc_html(Offer::money(round($gross - $net, 2))), $grey) . $row('Σύνολο', esc_html(Offer::money($gross)), $sum);
+        $h = Mailer::card('Οικονομική σύνοψη', 'Αξία προ ΦΠΑ', 2, $rows);
         if ($banks = Settings::get('banks')) {
-            $h .= '<p style="margin:22px 0 6px"><b>Τραπεζικοί λογαριασμοί</b></p>';
+            $rows = '';
             foreach ($banks as $b) {
-                $h .= '<p style="margin:0 0 6px;font-size:14px">' . esc_html(implode(' · ', array_filter([$b['name'], $b['iban'], $b['beneficiary']]))) . '</p>';
+                $rows .= '<tr><td class="co-b co-first" style="' . $td . 'left;font-weight:bold">' . esc_html($b['name']) . '</td><td class="co-b" style="' . $td . 'left;white-space:nowrap">' . esc_html(trim(chunk_split(preg_replace('/\s+/', '', $b['iban']), 4, ' '))) . '</td><td class="co-b co-last" style="' . $td . 'left;color:#475467">' . esc_html($b['beneficiary']) . '</td></tr>';
             }
+            $h .= Mailer::card('Τραπεζικοί λογαριασμοί', '', 3, $rows, 'co-bank');
         }
         return $h;
     }
@@ -315,7 +322,7 @@ final class Services
     public static function remind(array $services, array $to, string $subject, string $text, array $offsets = []): void
     {
         global $wpdb;
-        Mailer::send($to, $subject, $text, ['html' => self::html($services), 'about' => ['kind' => 'renewal', 'client' => $services[0]['client_id']]]);
+        Mailer::send($to, $subject, $text, ['html' => self::html($services), 'band' => self::band($services), 'about' => ['kind' => 'renewal', 'client' => $services[0]['client_id']]]);
         foreach ($services as $s) {
             $wpdb->query($wpdb->prepare('INSERT INTO ' . Install::reminders() . ' (service_id, expiry_date, offset_days, email, sent_at) VALUES (%d,%s,%d,%s,%s) ON DUPLICATE KEY UPDATE sent_at=VALUES(sent_at), email=VALUES(email)', $s['id'], $s['expiry_date'], $offsets[$s['id']] ?? self::left($s['expiry_date']), mb_substr(implode(', ', $to), 0, 191), current_time('mysql')));
         }

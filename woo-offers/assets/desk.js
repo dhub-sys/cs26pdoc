@@ -275,7 +275,7 @@
     };
     document.addEventListener('click', function (e) {
       var b = e.target.closest('[data-mail]'); if (b) busy(b, api('mail_get', { id: +b.dataset.mail })).then(show).catch(fail);
-      b = e.target.closest('[data-renew]'); if (b) busy(b, api('renew_preview', Object.assign(collect($('#wo-settings')), { state: b.dataset.renew }))).then(show).catch(fail);
+      b = e.target.closest('[data-renew]'); if (b) busy(b, api('renew_preview', Object.assign(WO.settings(), { state: b.dataset.renew }))).then(show).catch(fail);
     });
     again.addEventListener('submit', function (e) { e.preventDefault(); if (confirm('Να σταλεί ξανά το μήνυμα στο ' + again.elements.to.value + ';')) busy(e.submitter, api('mail_again', { id: id, to: again.elements.to.value })).then(function () { reload('Στάλθηκε.'); }).catch(fail); });
   })();

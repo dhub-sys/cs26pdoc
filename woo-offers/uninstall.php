@@ -15,6 +15,7 @@ foreach (['logo', 'sidebar_logo', 'signature', 'watermark'] as $k) {
     $path = !empty($settings[$k]) && is_string($settings[$k]) ? realpath($up . '/' . $settings[$k]) : false;
     if ($path && is_file($path) && strpos($path, realpath($up) . DIRECTORY_SEPARATOR) === 0) {
         wp_delete_file($path);
+        wp_delete_file($path . '-mail.png');
     }
 }
 $cache = $up . '/woo-offers-cache-' . substr(wp_hash('woo-offers-cache'), 0, 20);

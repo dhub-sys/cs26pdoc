@@ -239,7 +239,39 @@ final class Settings
         self::store($s);
         if ($old !== '') {
             wp_delete_file($old);
+            wp_delete_file($old . self::MAIL_COPY);
         }
+    }
+
+    const MAIL_COPY = '-mail.png';
+
+    /** Logo for the emails: [address, width, height] or nothing. Outlook does not show WebP and big files load slowly, so a small PNG copy is made next to the original. */
+    public static function mail_logo(): array
+    {
+        $path = self::logo_path('logo');
+        $size = $path !== '' ? @getimagesize($path) : false;
+        if (!$size || !$size[0] || !$size[1]) {
+            return [];
+        }
+        $url = self::logo_url('logo');
+        if ($size[2] === IMAGETYPE_WEBP || $size[1] > 120 || $size[0] > 480) {
+            $copy = $path . self::MAIL_COPY;
+            if (!is_file($copy)) {
+                $img = wp_get_image_editor($path);
+                if (!is_wp_error($img)) {
+                    $img->resize(480, 112);
+                    $img->save($copy, 'image/png');
+                }
+            }
+            if (is_file($copy)) {
+                $url .= self::MAIL_COPY;
+            } elseif ($size[2] === IMAGETYPE_WEBP) {
+                return [];
+            }
+        }
+        // At most 56 high and 240 wide; the copy is twice that, for sharp screens.
+        $k = min(1, 56 / $size[1], 240 / $size[0]);
+        return [$url, max(1, (int) round($size[0] * $k)), max(1, (int) round($size[1] * $k))];
     }
 
     public static function logo_url(string $key): string
